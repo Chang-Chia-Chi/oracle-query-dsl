@@ -1,0 +1,10 @@
+oracle-query:
+  active: true
+  ReservedQueryParameter:
+    active: true
+  InterpolatedSql:
+    active: true
+  ParameterIsNullOr:
+    active: true
+  JdbiHandleInLoop:
+    active: true

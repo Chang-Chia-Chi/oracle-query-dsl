@@ -1,1 +1,13 @@
-# Custom rule set configuration goes here; detekt defaults stay in force.
+# detekt defaults stay in force. The rules of detekt-rules are spelled out here so that nobody has to guess.
+oracle-query:
+  active: true
+  ReservedQueryParameter:
+    active: true
+    # The golden tests of the query DSL state the generated names.
+    excludes: ['**/test/**']
+  InterpolatedSql:
+    active: true
+  ParameterIsNullOr:
+    active: true
+  JdbiHandleInLoop:
+    active: true
