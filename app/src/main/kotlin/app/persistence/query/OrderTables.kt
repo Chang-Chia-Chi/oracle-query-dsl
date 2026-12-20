@@ -1,7 +1,7 @@
 package app.persistence.query
 
 import app.domain.OrderStatus
-import app.persistence.query.dsl.TableAlias
+import persistence.query.dsl.TableAlias
 import java.math.BigDecimal
 import java.time.LocalDateTime
 

@@ -6,8 +6,8 @@ import app.domain.OrderCursor
 import app.domain.OrderItem
 import app.domain.OrderPage
 import app.domain.OrderStatus
-import app.persistence.query.dsl.OrderSort
-import app.persistence.query.dsl.SelectQuery
+import persistence.query.dsl.OrderSort
+import persistence.query.dsl.SelectQuery
 import org.jdbi.v3.core.Handle
 import org.jdbi.v3.core.Jdbi
 import java.sql.ResultSet

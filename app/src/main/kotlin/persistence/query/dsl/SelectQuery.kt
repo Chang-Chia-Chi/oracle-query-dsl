@@ -1,4 +1,4 @@
-package app.persistence.query.dsl
+package persistence.query.dsl
 
 import org.jdbi.v3.core.statement.Query
 
@@ -11,6 +11,7 @@ interface OrderSort {
     val orderBySql: String
 }
 
+/** The optional parts of a [SelectQuery]; see [SelectQuery.from]. */
 @QueryDsl
 class SelectQueryBuilder internal constructor(root: TableAlias) {
     internal val params = ParamRegistry()
@@ -20,7 +21,7 @@ class SelectQueryBuilder internal constructor(root: TableAlias) {
     internal var limit: Int? = null
 
     /**
-     * Joins [table] at most once per alias; repeating the same join is fine, a different one for the alias is an error.
+     * Joins [table] on the raw condition [on]. Repeating the same join is fine, another one for its alias is an error.
      * Only for 1:1 and N:1: a 1:N join multiplies rows and breaks [limit] and the count, so filter with `EXISTS`.
      */
     fun join(table: TableAlias, on: String) = register("JOIN", table, on)
@@ -31,13 +32,15 @@ class SelectQueryBuilder internal constructor(root: TableAlias) {
     /** Binds [value] for a join condition. To repeat that join, repeat the placeholder: a new one is another join. */
     fun bind(value: Any): String = params.bind(value)
 
-    /** Repeated calls add to the same `AND` group. */
+    /** The filter. Repeated calls add to the same `AND` group. */
     fun where(block: WhereBuilder.() -> Unit) = where.block()
 
+    /** Sorts by one of the orders the enum offers. */
     fun <S> orderBy(sort: S) where S : Enum<S>, S : OrderSort {
         this.sort = sort
     }
 
+    /** `FETCH FIRST rows ROWS ONLY`. Ask for one row more than the page to learn whether there is a next page. */
     fun limit(rows: Int) {
         require(rows > 0) { "limit must be positive, not $rows" }
         limit = rows
@@ -79,19 +82,23 @@ class SelectQuery private constructor(private val select: String, builder: Selec
         params = builder.params.snapshot()
     }
 
+    /** The query, to be bound with [bindTo]. */
     fun toSql(): String = "SELECT $select\n$source$page"
 
-    /** Counts the rows of the same joins and filter, without order and limit. */
+    /** Counts the rows of the same joins and filter, without order and limit; to be bound with [bindCountTo]. */
     fun toCountSql(): String {
         check(!DISTINCT.containsMatchIn(select)) { "COUNT(*) would not count the rows of a DISTINCT projection" }
         return "SELECT COUNT(*)\n$source"
     }
 
+    /** Binds the values of [toSql]. */
     fun bindTo(query: Query): Query = bindAll(params, query)
 
+    /** Binds the values of [toCountSql]. */
     fun bindCountTo(query: Query): Query = bindAll(countParams, query)
 
     companion object {
+        /** Selects [select], a fixed and trusted projection, from [table]. */
         fun from(table: TableAlias, select: String, block: SelectQueryBuilder.() -> Unit = {}): SelectQuery =
             SelectQuery(select, SelectQueryBuilder(table).apply(block))
     }

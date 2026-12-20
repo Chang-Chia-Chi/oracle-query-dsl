@@ -1,4 +1,4 @@
-package app.detekt
+package dev.oraquery.detekt
 
 import dev.detekt.api.RuleSet
 import dev.detekt.api.RuleSetId

@@ -1,4 +1,4 @@
-package app.detekt
+package dev.oraquery.detekt
 
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression

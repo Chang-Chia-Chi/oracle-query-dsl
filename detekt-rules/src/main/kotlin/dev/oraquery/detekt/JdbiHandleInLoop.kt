@@ -1,4 +1,4 @@
-package app.detekt
+package dev.oraquery.detekt
 
 import com.intellij.psi.PsiElement
 import dev.detekt.api.Config

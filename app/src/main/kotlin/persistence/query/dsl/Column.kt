@@ -1,11 +1,11 @@
-package app.persistence.query.dsl
+package persistence.query.dsl
 
 private val IDENTIFIER = Regex("^[a-zA-Z_][a-zA-Z0-9_.]*$")
 
 private fun requireIdentifier(kind: String, value: String) =
     require(IDENTIFIER.matches(value)) { "Invalid $kind '$value': it must match ${IDENTIFIER.pattern}" }
 
-/** A column of [table]. [serialize] turns a Kotlin value into what JDBI binds, e.g. an enum into its database string. */
+/** A column of [table]. [serialize] turns a Kotlin value into what JDBI binds, e.g. an enum into its stored string. */
 data class Column<T : Any>(
     val table: String,
     val name: String,
@@ -26,6 +26,7 @@ data class BoundColumn<T : Any>(
         requireIdentifier("alias", alias)
     }
 
+    /** `alias.name`. */
     val qualifiedName: String get() = "$alias.${column.name}"
 
     override fun toString(): String = qualifiedName
@@ -50,6 +51,7 @@ abstract class TableAlias(
         requireIdentifier("alias", alias)
     }
 
+    /** Defines one column; pass [serialize] when the database stores something else than the Kotlin value. */
     protected fun <T : Any> column(
         name: String,
         serialize: (T) -> Any = { it },

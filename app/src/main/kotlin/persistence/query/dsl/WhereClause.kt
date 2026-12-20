@@ -1,12 +1,12 @@
-package app.persistence.query.dsl
+package persistence.query.dsl
 
 import org.jdbi.v3.core.statement.SqlStatement
 
-internal const val LIKE_ESCAPE = """ESCAPE '\'"""
 private const val IN_CHUNK_SIZE = 900
 private const val MAX_IN_LIST = 1000
 private val LIKE_SPECIAL = Regex("""[\\%_]""")
 
+/** Keeps the functions of an outer block out of reach inside a nested one. */
 @DslMarker
 annotation class QueryDsl
 
@@ -20,7 +20,10 @@ class WhereBuilder internal constructor(private val params: ParamRegistry, priva
     private val predicates = mutableListOf<String>()
     private val equalColumns = mutableSetOf<String>()
 
-    /** At most once per column in an `AND` group, counting calls with `null`, so a clash does not wait for real data. */
+    /**
+     * `column = value`. At most once per column in an `AND` group; a call with `null` counts too, so that a clash shows
+     * in the first test and not only when both values happen to be set.
+     */
     fun <T : Any> eq(column: BoundColumn<T>, value: T?) {
         require(!isAnd || equalColumns.add(column.qualifiedName.lowercase())) {
             "Duplicate eq on $column in one AND group: use inList or an or { } group"
@@ -28,47 +31,58 @@ class WhereBuilder internal constructor(private val params: ParamRegistry, priva
         compare(column, "=", value)
     }
 
+    /** [eq] for form input: `null`, `""` and blanks mean no filter. */
     fun eqIfNotBlank(column: BoundColumn<String>, value: String?) = eq(column, value?.ifBlank { null })
 
-    /** Like SQL `<>`, this does not match rows where the column is `NULL`. */
+    /** `column <> value`. As in SQL, a row whose column is `NULL` does not match. */
     fun <T : Any> ne(column: BoundColumn<T>, value: T?) = compare(column, "<>", value)
 
+    /** `column > value`. */
     fun <T : Any> gt(column: BoundColumn<T>, value: T?) = compare(column, ">", value)
 
+    /** `column >= value`. */
     fun <T : Any> gte(column: BoundColumn<T>, value: T?) = compare(column, ">=", value)
 
+    /** `column < value`. */
     fun <T : Any> lt(column: BoundColumn<T>, value: T?) = compare(column, "<", value)
 
+    /** `column <= value`. */
     fun <T : Any> lte(column: BoundColumn<T>, value: T?) = compare(column, "<=", value)
 
+    /** `column IS NULL`, always added. */
     fun isNull(column: BoundColumn<*>) = add("$column IS NULL")
 
+    /** `column IS NOT NULL`, always added. */
     fun isNotNull(column: BoundColumn<*>) = add("$column IS NOT NULL")
 
-    /** `null` means no filter; an empty collection matches nothing. */
+    /** `column IN (...)`. `null` means no filter; an empty collection matches nothing. */
     fun <T : Any> inList(column: BoundColumn<T>, values: Collection<T>?, chunkSize: Int = IN_CHUNK_SIZE) {
         if (values != null) add(if (values.isEmpty()) "1 = 0" else chunked(column, "IN", " OR ", values, chunkSize))
     }
 
-    /** `null` and an empty collection both mean no filter. */
+    /** `column NOT IN (...)`. `null` and an empty collection both mean no filter. */
     fun <T : Any> notInList(column: BoundColumn<T>, values: Collection<T>?, chunkSize: Int = IN_CHUNK_SIZE) {
         if (!values.isNullOrEmpty()) add(chunked(column, "NOT IN", " AND ", values, chunkSize))
     }
 
+    /** Starts with [value], whose `%`, `_` and `\` are ordinary characters. `null` and blanks mean no filter. */
     fun likePrefix(column: BoundColumn<String>, value: String?) = like(column, value, "")
 
+    /** Contains [value], whose `%`, `_` and `\` are ordinary characters. `null` and blanks mean no filter. */
     fun likeContains(column: BoundColumn<String>, value: String?) = like(column, value, "%")
 
+    /** A nested group joined with `AND`; left out when it stays empty. */
     fun and(block: WhereBuilder.() -> Unit) = group(isAnd = true, block)
 
+    /** A nested group joined with `OR`; left out when it stays empty. */
     fun or(block: WhereBuilder.() -> Unit) = group(isAnd = false, block)
 
-    /** Adds the raw predicate [sql] returns, in parentheses. Values go through [bind], never into the string. */
+    /** Adds the raw predicate [sql] makes of [value], in parentheses. Put values in with [bind], never with `$`. */
     fun <V : Any> ifNotNull(value: V?, sql: (V) -> String) {
         if (value != null) raw(sql(value))
     }
 
-    /** Adds the raw predicate [sql] returns, in parentheses. Values go through [bind], never into the string. */
+    /** Adds the raw predicate [sql] returns, in parentheses. Put values in with [bind], never with `$`. */
     fun ifTrue(condition: Boolean, sql: () -> String) {
         if (condition) raw(sql())
     }
@@ -94,7 +108,7 @@ class WhereBuilder internal constructor(private val params: ParamRegistry, priva
     private fun like(column: BoundColumn<String>, value: String?, lead: String) {
         if (value.isNullOrBlank()) return
         val escaped = value.replace(LIKE_SPECIAL) { "\\${it.value}" }
-        add("$column LIKE ${bind("$lead$escaped%")} $LIKE_ESCAPE")
+        add("$column LIKE ${bind("$lead$escaped%")} ESCAPE '\\'")
     }
 
     private fun group(isAnd: Boolean, block: WhereBuilder.() -> Unit) {
@@ -117,16 +131,22 @@ class WhereBuilder internal constructor(private val params: ParamRegistry, priva
 }
 
 /** A finished dynamic filter for hand-written SQL. One statement takes one of these. */
-class WhereClause internal constructor(private val predicate: String, val params: Map<String, Any>) {
+class WhereClause internal constructor(
+    private val predicate: String,
+    /** What [bindTo] binds, by parameter name. */
+    val params: Map<String, Any>,
+) {
     /** `""` or `WHERE ...`, for SQL without a condition of its own. */
     fun toWhereSql(): String = if (predicate.isEmpty()) "" else "WHERE $predicate"
 
     /** `""` or `AND (...)`, to follow a fixed condition. */
     fun toAndSql(): String = if (predicate.isEmpty()) "" else "AND ($predicate)"
 
+    /** Binds the values of this clause; [statement] may have parameters of its own. */
     fun <S : SqlStatement<S>> bindTo(statement: S): S = bindAll(params, statement)
 
     companion object {
+        /** Builds a clause; the predicates of [block] are joined with `AND`. */
         fun build(block: WhereBuilder.() -> Unit): WhereClause {
             val params = ParamRegistry()
             val predicate = WhereBuilder(params, isAnd = true).apply(block).render()

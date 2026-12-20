@@ -1,12 +1,11 @@
-package app.persistence.query.dsl
+package persistence.query.dsl
 
-import org.jdbi.v3.core.config.ConfigRegistry
 import org.jdbi.v3.core.statement.SqlStatement
 import org.jdbi.v3.core.statement.SqlStatements
-import org.jdbi.v3.core.statement.StatementContext
 import org.jdbi.v3.core.statement.TemplateEngine
 
 private const val RESERVED = "__qb_"
+private val ESCAPE_CLAUSE = Regex("""ESCAPE\s+'\\'""", RegexOption.IGNORE_CASE)
 
 /** Numbers every bound value of one query from a single counter, under names no hand-written SQL may use. */
 internal class ParamRegistry {
@@ -36,7 +35,7 @@ internal fun <S : SqlStatement<S>> bindAll(params: Map<String, Any>, statement: 
         "This statement already carries one query DSL clause; a second one reuses the same parameter names"
     }
     statement.define(RESERVED, true)
-    statement.configure(SqlStatements::class.java) { it.templateEngine = EscapeClauseTemplateEngine(it.templateEngine) }
+    statement.configure(SqlStatements::class.java) { it.templateEngine = escapeClauseSafe(it.templateEngine) }
     params.forEach { (name, value) ->
         if (value is List<*>) statement.bindList(name, value) else statement.bind(name, value)
     }
@@ -46,12 +45,10 @@ internal fun <S : SqlStatement<S>> bindAll(params: Map<String, Any>, statement: 
 /**
  * JDBI's lexers read the `\'` of `ESCAPE '\'` as an escaped quote, so the literal runs on to the next quote and
  * every parameter in between is lost. A comment holding one quote ends the literal for them; Oracle ignores it.
- * A data class, because JDBI keys its template cache by engine.
+ *
+ * Implements only `render`, the one method all JDBI 3 versions have. The price is JDBI's template cache: a statement
+ * is scanned again each time it runs. Override `parse` as well if that ever shows in a profile.
  */
-private data class EscapeClauseTemplateEngine(private val delegate: TemplateEngine) : TemplateEngine {
-    override fun render(template: String, ctx: StatementContext): String = delegate.render(closeQuote(template), ctx)
-
-    override fun parse(template: String, config: ConfigRegistry) = delegate.parse(closeQuote(template), config)
-
-    private fun closeQuote(sql: String) = sql.replace(LIKE_ESCAPE, "$LIKE_ESCAPE/*'*/")
+private fun escapeClauseSafe(engine: TemplateEngine) = TemplateEngine { sql, ctx ->
+    engine.render(sql.replace(ESCAPE_CLAUSE) { "${it.value}/*'*/" }, ctx)
 }
