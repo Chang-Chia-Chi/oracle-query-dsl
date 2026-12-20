@@ -5,7 +5,7 @@ Dynamic `WHERE`, conditional `JOIN`, keyset and count for Oracle, on top of JDBI
 ## Install
 
 Copy this folder to `src/main/kotlin/persistence/query/dsl/`. It needs `org.jdbi:jdbi3-core` and nothing else
-(tried with Kotlin 2.0 and 2.4, JDBI 3.12 to 3.54).
+(tried with Kotlin 2.0.21 to 2.5.0, JDBI 3.12 to 3.56).
 
 Optional:
 - the golden tests: `src/test/kotlin/persistence/query/dsl/` (JUnit Jupiter, no database);

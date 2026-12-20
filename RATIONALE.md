@@ -1,37 +1,36 @@
 # Rationale
 
-## Rejected alternatives
-- **Columns as constants on the table, used as `o[Orders.ID]`**: the spec's `Column<T>` has no table type, so another table's column would compile. Columns are members of a `TableAlias` subclass instead.
-- **`join(alias, joinSql)` with a whole `JOIN ...` string**: its text can name another alias than its key. `join(table, on)` renders the head itself. The stored `joinSql` and the dedupe and conflict rules are as specified.
-- **Conditional-join helpers**: a Kotlin `if` around `join` drops no `AND`, so it needs none.
-- **`ESCAPE` as a bind, or another escape character**: the spec fixes `ESCAPE '\'`.
-- **detekt with type resolution**: detekt-cli here runs on syntax. The rules follow names only within one file.
-- **Mockito**: the golden tests use a JDK proxy, so they can be copied without it.
+The result of three independent builds of one spec, judged by me and by a separate reviewer, then merged.
 
-## Conflicts with Oracle or JDBI, found by running them
-- **`ESCAPE '\'` breaks JDBI.** Its lexers read `\'` as an escaped quote and lose every parameter up to the next quote, so two `LIKE`s fail with ORA-17090. `toSql()` stays as specified. `bindTo` wraps the statement's template engine and closes the literal with a comment, `/*'*/`.
-- **JDBI reports unused bindings only when the SQL has no parameter at all.** Binding the limit to an unfiltered count would fail, hence the separate `countParams`.
-- **Two DSL objects on one statement would overwrite each other's `:__qb_0`.** The second `bindTo` throws.
-- **This Oracle accepts more than 1,000 `IN` items.** Older ones do not, so `chunkSize` is capped at 1,000.
+## Where each part comes from
+- **Base: candidate 1** (Claude Opus 5.5). Smallest core, widest range of Kotlin and JDBI versions, join text kept as written, strictest tests. Both judges picked it.
+- **Candidate 2** (Claude Opus 5.5): a filter on a table that is not joined throws; `bind(column, value)`; LIKE goes through the column's serializer; detekt refuses unknown functions as SQL; the test that the query counter sees an N+1.
+- **Candidate 3** (Gemini): `ESCAPE CHR(92)`, and checking the SQL after JDBI has parsed it.
+- **New in the merge**: `\'` in raw SQL is refused; detekt reports `'$it'` in `ifNotNull`, which all three missed; every small filter is checked on Oracle.
+
+## Departures from the spec
+- **`ESCAPE CHR(92)` instead of `ESCAPE '\'`.** JDBI reads `\'` as an escaped quote, so a query with two LIKE filters lost its parameters. `CHR(92)` is the same character. Oracle 23 folds it to `ESCAPE '\'` and still uses the index: same plan for both forms.
+- **`join(table, on)` instead of a whole `joinSql` string**, so the alias and the text cannot disagree. Order, deduplication and conflict rules are as specified.
 
 ## Where the spec is silent
-- `""` is rejected wherever a value is bound, not only in `eq` and `ne`: `NOT IN ('a', '')` matches no row at all.
+- `""` is rejected wherever a value is bound: `NOT IN ('a', '')` matches no row at all.
 - A repeated `eq` throws even if one value is `null`, so the mistake shows with any data.
-- Raw predicates are wrapped in parentheses, so an `OR` in one cannot widen the query.
-- Aliases are compared without case, as Oracle does, and the `FROM` alias counts as taken.
-- Clauses are separated by line breaks, so a `--` comment in a join cannot hide the `WHERE`.
-- `orderBy` takes only enums, checked by the compiler. `limit` must be positive. `toCountSql` refuses `DISTINCT`.
-- A join that binds a value is "identical" only if it reuses the same placeholder.
+- Raw predicates are put in parentheses, so an `OR` in one cannot widen the query.
+- Aliases are compared without case, as Oracle does. The `FROM` alias counts as taken.
+- `limit` must be positive. `toCountSql` refuses `DISTINCT`. One statement takes one DSL object.
 
-## Beyond the spec
-- The transaction rule also covers `Handle`, the interpolation rule also covers JDBI's other SQL entry points, and the `IS NULL OR` rule also finds the reversed order.
-- New test dependency: `kotlin-compiler-embeddable`. `CompilationTest` proves that wrong columns, types and sorts do not compile, and that the folder and its README examples compile against JDBI alone.
+## Rejected
+- `o[OrdersTable.id]` with typed tables (candidate 3): longer to write, and `object B : Table<A>` gets past the compiler.
+- Rewriting the SQL in `bindTo` (candidates 1 and 2): what runs would differ from `toSql()`.
+- Collapsing white space in joins before rendering (candidates 2 and 3): a `--` comment then swallows the rest of the condition.
+- Lean, TLA+, mutation tools and random filters as verification. The small filters can all be tried instead.
 
-## Size
-228 lines, counted as every line in the folder's `.kt` files that is neither blank nor a comment. A test fails at 400.
+## Known limits
+- `BoundColumn` is a public data class, as specified, so `o.id.copy(alias = "c")` compiles.
+- The detekt rules read syntax. SQL that arrives as a parameter or a constant from another file is not judged.
+- Raw text in the projection, a sort or a raw predicate may name a table that is not joined; Oracle reports that.
+- 1:N joins cannot be detected.
 
 ## Not verified
-- The Testcontainers path of `OracleDb`: every run used the shared Oracle.
-- Oracle before this 23.26 release.
-- Execution plans under real data volumes.
-- Very long lists. An early probe that tried a list of 65,601 literals and then 60,000 binds did not finish within two minutes. I did not find out which of the two hung; 5,000 binds are fine.
+- Oracle before 23. Oracle 23 accepts more than 1,000 list items, so only the SQL text proves the chunking.
+- Execution plans on real data volumes.
