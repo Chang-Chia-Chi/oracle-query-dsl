@@ -16,7 +16,11 @@ annotation class QueryDsl
  */
 @QueryDsl
 @Suppress("TooManyFunctions") // one function per SQL operator is the point of the class
-class WhereBuilder internal constructor(private val params: ParamRegistry, private val isAnd: Boolean) {
+class WhereBuilder internal constructor(
+    private val params: ParamRegistry,
+    private val isAnd: Boolean,
+    internal val usedAliases: MutableSet<String> = mutableSetOf(),
+) {
     private val predicates = mutableListOf<String>()
     private val equalColumns = mutableSetOf<String>()
 
@@ -50,19 +54,20 @@ class WhereBuilder internal constructor(private val params: ParamRegistry, priva
     fun <T : Any> lte(column: BoundColumn<T>, value: T?) = compare(column, "<=", value)
 
     /** `column IS NULL`, always added. */
-    fun isNull(column: BoundColumn<*>) = add("$column IS NULL")
+    fun isNull(column: BoundColumn<*>) = add(column, "$column IS NULL")
 
     /** `column IS NOT NULL`, always added. */
-    fun isNotNull(column: BoundColumn<*>) = add("$column IS NOT NULL")
+    fun isNotNull(column: BoundColumn<*>) = add(column, "$column IS NOT NULL")
 
     /** `column IN (...)`. `null` means no filter; an empty collection matches nothing. */
     fun <T : Any> inList(column: BoundColumn<T>, values: Collection<T>?, chunkSize: Int = IN_CHUNK_SIZE) {
-        if (values != null) add(if (values.isEmpty()) "1 = 0" else chunked(column, "IN", " OR ", values, chunkSize))
+        if (values == null) return
+        add(column, if (values.isEmpty()) "1 = 0" else chunked(column, "IN", " OR ", values, chunkSize))
     }
 
     /** `column NOT IN (...)`. `null` and an empty collection both mean no filter. */
     fun <T : Any> notInList(column: BoundColumn<T>, values: Collection<T>?, chunkSize: Int = IN_CHUNK_SIZE) {
-        if (!values.isNullOrEmpty()) add(chunked(column, "NOT IN", " AND ", values, chunkSize))
+        if (!values.isNullOrEmpty()) add(column, chunked(column, "NOT IN", " AND ", values, chunkSize))
     }
 
     /** Starts with [value], whose `%`, `_` and `\` are ordinary characters. `null` and blanks mean no filter. */
@@ -90,30 +95,36 @@ class WhereBuilder internal constructor(private val params: ParamRegistry, priva
     /** Binds [value] and returns its placeholder, which a raw predicate may use more than once. */
     fun bind(value: Any): String = params.bind(value)
 
+    /** [bind] for a value of [column], stored the way that column stores it. */
+    fun <T : Any> bind(column: BoundColumn<T>, value: T): String =
+        params.bind(column.column.serialize(value), column.qualifiedName)
+
     internal fun render(): String = predicates.joinToString(if (isAnd) " AND " else " OR ")
 
-    private fun add(predicate: String) {
+    private fun add(column: BoundColumn<*>, predicate: String) {
+        usedAliases += column.alias
         predicates += predicate
     }
 
     private fun raw(sql: String) {
-        require(sql.isNotBlank()) { "A raw predicate must not be blank" }
-        add("($sql)")
+        requireRawSql(sql, "raw predicate")
+        predicates += "($sql)"
     }
 
     private fun <T : Any> compare(column: BoundColumn<T>, operator: String, value: T?) {
-        if (value != null) add("$column $operator ${bind(column.column.serialize(value))}")
+        if (value != null) add(column, "$column $operator ${bind(column, value)}")
     }
 
     private fun like(column: BoundColumn<String>, value: String?, lead: String) {
         if (value.isNullOrBlank()) return
-        val escaped = value.replace(LIKE_SPECIAL) { "\\${it.value}" }
-        add("$column LIKE ${bind("$lead$escaped%")} ESCAPE '\\'")
+        val escaped = column.column.serialize(value).toString().replace(LIKE_SPECIAL) { "\\${it.value}" }
+        // CHR(92) is the backslash: JDBI would misread the literal '\'.
+        add(column, "$column LIKE ${bind("$lead$escaped%")} ESCAPE CHR(92)")
     }
 
     private fun group(isAnd: Boolean, block: WhereBuilder.() -> Unit) {
-        val sql = WhereBuilder(params, isAnd).apply(block).render()
-        if (sql.isNotEmpty()) add("($sql)")
+        val sql = WhereBuilder(params, isAnd, usedAliases).apply(block).render()
+        if (sql.isNotEmpty()) predicates += "($sql)"
     }
 
     private fun <T : Any> chunked(
@@ -125,7 +136,7 @@ class WhereBuilder internal constructor(private val params: ParamRegistry, priva
     ): String {
         require(chunkSize in 1..MAX_IN_LIST) { "chunkSize must be between 1 and $MAX_IN_LIST, not $chunkSize" }
         val chunks = values.map(column.column.serialize).distinct().chunked(chunkSize)
-            .map { "$column $operator (${params.bindList(it)})" }
+            .map { "$column $operator (${params.bindList(it, column.qualifiedName)})" }
         return chunks.singleOrNull() ?: chunks.joinToString(joiner, "(", ")")
     }
 }

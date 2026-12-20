@@ -38,7 +38,7 @@ class WhereClauseTest {
         "WHERE o.status = :__qb_0 AND o.reference = :__qb_1 AND o.customer_id <> :__qb_2 AND o.id > :__qb_3 " +
             "AND o.id >= :__qb_4 AND o.id < :__qb_5 AND o.id <= :__qb_6 AND o.total IS NULL " +
             "AND o.created_at IS NOT NULL AND o.id IN (<__qb_7>) AND o.status NOT IN (<__qb_8>) " +
-            "AND o.reference LIKE :__qb_9 ESCAPE '\\' AND c.name LIKE :__qb_10 ESCAPE '\\'",
+            "AND o.reference LIKE :__qb_9 ESCAPE CHR(92) AND c.name LIKE :__qb_10 ESCAPE CHR(92)",
         mapOf(
             "__qb_0" to "NEW", "__qb_1" to "R1", "__qb_2" to 2L, "__qb_3" to 3L, "__qb_4" to 4L, "__qb_5" to 5L,
             "__qb_6" to 6L, "__qb_7" to listOf(7L, 8L), "__qb_8" to listOf("PAID"), "__qb_9" to "A%",
@@ -88,7 +88,8 @@ class WhereClauseTest {
     @Test
     fun `an empty string is rejected with advice wherever a value is bound`() {
         val message = assertRejected { eq(o.reference, "") }
-        listOf("normalize", "null", "eqIfNotBlank", "isNull").forEach { assertTrue(it in message, message) }
+        listOf("o.reference", "normalize", "null", "eqIfNotBlank", "isNull")
+            .forEach { assertTrue(it in message, message) }
         assertRejected { ne(o.reference, "") }
         assertRejected { gte(o.reference, "") }
         assertRejected { inList(o.reference, listOf("a", "")) }
@@ -127,7 +128,7 @@ class WhereClauseTest {
 
     @Test
     fun `LIKE wildcards in the input are escaped`() = assertWhere(
-        "WHERE o.reference LIKE :__qb_0 ESCAPE '\\' AND c.name LIKE :__qb_1 ESCAPE '\\'",
+        "WHERE o.reference LIKE :__qb_0 ESCAPE CHR(92) AND c.name LIKE :__qb_1 ESCAPE CHR(92)",
         mapOf("__qb_0" to """50\%\_a\\b%""", "__qb_1" to """%50\%\_a\\b%"""),
     ) {
         likePrefix(o.reference, """50%_a\b""")
@@ -211,6 +212,24 @@ class WhereClauseTest {
             "${o.total} < $p OR (${o.total} = $p AND ${o.id} < ${bind(id)})"
         }
         ifTrue(true) { "1 = 1 OR 2 = 2" }
+    }
+
+    @Test
+    fun `a raw predicate binds a value the way its column stores it`() =
+        assertWhere("WHERE (o.status = :__qb_0)", mapOf("__qb_0" to "PAID")) {
+            ifNotNull(Status.PAID) { "${o.status} = ${bind(o.status, it)}" }
+        }
+
+    @Test
+    fun `LIKE searches for what the column stores`() {
+        val upper = BoundColumn("t", Column<String>("t", "code") { it.uppercase() })
+        assertWhere("WHERE t.code LIKE :__qb_0 ESCAPE CHR(92)", mapOf("__qb_0" to "AB%")) { likePrefix(upper, "ab") }
+    }
+
+    @Test
+    fun `a literal that JDBI would misread is rejected with advice`() {
+        val message = assertRejected { ifTrue(true) { "o.reference LIKE 'a' ESCAPE '\\'" } }
+        assertTrue("CHR(92)" in message, message)
     }
 
     @Test

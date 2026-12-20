@@ -9,6 +9,7 @@ import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
@@ -21,18 +22,21 @@ private val STATEMENT_FACTORIES =
     setOf("createQuery", "createUpdate", "createCall", "createScript", "prepareBatch", "execute", "select")
 private val DSL_OUTPUT = setOf("toSql", "toCountSql", "toWhereSql", "toAndSql")
 private val LAYOUT_ONLY = setOf("trimIndent", "trimMargin")
-private val STRING_BUILDERS = setOf("buildString", "format", "plus", "concat", "append", "toString", "joinToString")
+private val LOADS_A_FILE = setOf("readText")
+private val RAW_PREDICATES = setOf("ifNotNull", "ifTrue")
 private val ASSIGNMENTS = setOf(KtTokens.EQ, KtTokens.PLUSEQ)
 
 /**
- * SQL handed to JDBI is literal text plus the output of the query DSL, nothing else.
+ * SQL handed to JDBI is literal text plus the output of the query DSL, nothing else. In the raw predicates of the DSL,
+ * the value that `ifNotNull` hands to its lambda must go through `bind`.
  *
  * Works on syntax, so it follows a name only to a property of the same file. SQL that arrives as a function parameter
- * or from another file is not judged.
+ * or from another file is not judged; the result of an unknown function is refused.
  */
 class InterpolatedSql(config: Config) : Rule(config, "Only query DSL output may be put into SQL text.") {
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
+        if (expression.calleeName() in RAW_PREDICATES) checkRawPredicate(expression)
         if (expression.calleeName() !in STATEMENT_FACTORIES) return
         val sql = expression.valueArguments.firstOrNull()?.getArgumentExpression() ?: return
         val intruder = sql.intruder(isPart = false, seen = mutableSetOf()) ?: return
@@ -43,6 +47,21 @@ class InterpolatedSql(config: Config) : Rule(config, "Only query DSL output may 
             ),
         )
     }
+
+    private fun checkRawPredicate(call: KtCallExpression) {
+        val lambda = call.valueArguments.lastOrNull()?.getArgumentExpression() as? KtLambdaExpression ?: return
+        val values = lambda.valueParameters
+            .flatMap { it.destructuringDeclaration?.entries?.map { entry -> entry.name } ?: listOf(it.name) }
+            .ifEmpty { listOf("it") }
+        lambda.collectDescendantsOfType<KtStringTemplateExpression>().flatMap { it.entries.toList() }
+            .mapNotNull { it.expression }
+            .filter { it.receiverRoot().text in values }
+            .forEach { report(Finding(Entity.from(it), "'${it.text}' is built into SQL text: use bind(${it.text}).")) }
+    }
+
+    /** `a` of `a.b.c()`. */
+    private fun KtExpression.receiverRoot(): KtExpression =
+        if (this is KtQualifiedExpression) receiverExpression.receiverRoot() else this
 
     /**
      * The first piece of this SQL that is neither literal nor DSL output.
@@ -66,9 +85,9 @@ class InterpolatedSql(config: Config) : Rule(config, "Only query DSL output may 
         }
         else -> when (calleeName()) {
             in DSL_OUTPUT -> null
-            in STRING_BUILDERS -> this
+            in LOADS_A_FILE, null -> takeIf { isPart }
             in LAYOUT_ONLY -> (this as? KtQualifiedExpression)?.receiverExpression?.intruder(isPart, seen)
-            else -> takeIf { isPart }
+            else -> this
         }
     }
 

@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import persistence.query.dsl.BoundColumn
+import persistence.query.dsl.Column
 import persistence.query.dsl.OrderSort
 import persistence.query.dsl.SelectQuery
 import persistence.query.dsl.WhereBuilder
@@ -63,7 +65,7 @@ class DslOnOracleTest {
         assertFinds(3) { notInList(o.id, (4L..5000L).toList() + listOf(1L, 2L)) }
     }
 
-    /** JDBI alone loses the parameters between two `ESCAPE '\'`. */
+    /** With the literal `'\'` JDBI would lose the parameters between two LIKE filters. */
     @Test
     fun `several LIKE filters, followed by parameters and quoted text`() {
         assertFinds(1) {
@@ -79,7 +81,7 @@ class DslOnOracleTest {
             }
         }
         assertFinds(2) {
-            ifTrue(true) { "o.reference LIKE ${bind("a\\_b")} escape  '\\' AND o.status = 'PAID'" }
+            ifTrue(true) { "o.reference LIKE ${bind("a\\_b")} ESCAPE CHR(92) AND o.status = 'PAID'" }
             eq(o.id, 2)
         }
     }
@@ -111,5 +113,40 @@ class DslOnOracleTest {
             filter.bindTo(query.bind("customer", 1)).mapTo(long).list()
         }
         assertEquals(listOf(2L), found)
+    }
+
+    /** Oracle pads CHAR and does not pad a bound VARCHAR2, so the column has to convert its values. */
+    @Test
+    fun `a CHAR column needs padded values`() = jdbi.useHandle<Exception> { h ->
+        h.execute("DROP TABLE IF EXISTS dsl_char PURGE")
+        h.execute("CREATE TABLE dsl_char (code CHAR(5))")
+        h.execute("INSERT INTO dsl_char (code) VALUES ('AB')")
+        fun count(code: BoundColumn<String>): Long {
+            val filter = WhereClause.build { eq(code, "AB") }
+            val query = h.createQuery("SELECT COUNT(*) FROM dsl_char t ${filter.toWhereSql()}")
+            return filter.bindTo(query).mapTo(long).one()
+        }
+        assertEquals(0L, count(BoundColumn("t", Column("dsl_char", "code"))))
+        assertEquals(1L, count(BoundColumn("t", Column("dsl_char", "code") { it.padEnd(5) })))
+    }
+
+    @Test
+    fun `wildcards, backslashes and other escape characters are searched literally`() = jdbi.useHandle<Exception> { h ->
+        h.execute("DROP TABLE IF EXISTS dsl_like PURGE")
+        h.execute("CREATE TABLE dsl_like (id NUMBER(9), v VARCHAR2(20))")
+        listOf("a%b", "a_b", "a\\b", "a!b", "axb", "a\\%b", null).forEachIndexed { index, text ->
+            h.createUpdate("INSERT INTO dsl_like (id, v) VALUES (:id, :v)")
+                .bind("id", index + 1).bindByType("v", text, String::class.java).execute()
+        }
+        val v = BoundColumn("t", Column<String>("dsl_like", "v"))
+        val expected = mapOf(
+            "a%" to listOf(1L), "a_" to listOf(2L), "a\\" to listOf(3L, 6L), "a!" to listOf(4L), "a\\%" to listOf(6L),
+            "a" to listOf(1L, 2L, 3L, 4L, 5L, 6L), "A" to emptyList(),
+        )
+        expected.forEach { (text, ids) ->
+            val filter = WhereClause.build { likePrefix(v, text) }
+            val query = h.createQuery("SELECT t.id FROM dsl_like t ${filter.toWhereSql()} ORDER BY t.id")
+            assertEquals(ids, filter.bindTo(query).mapTo(long).list(), text)
+        }
     }
 }

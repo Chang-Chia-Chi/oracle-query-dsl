@@ -55,12 +55,12 @@ abstract class SqlTextRule(
 class ReservedQueryParameter(config: Config) : SqlTextRule(
     config,
     "Parameter names starting with __qb_ belong to the query DSL; pick another name.",
-    Regex("""[:<]__qb_"""),
+    Regex("""[:<]__qb_|^__qb_\d"""),
 )
 
 /** Oracle peeks at one bind value and then keeps one plan for both meanings, usually a full table scan. */
 class ParameterIsNullOr(config: Config) : SqlTextRule(
     config,
     "':param IS NULL OR ...' costs the index; leave the predicate out instead, as the query DSL does for null.",
-    Regex("""(:\w+\s+IS\s+NULL[\s)]+OR\b)|(\bOR[\s(]+:\w+\s+IS\s+NULL\b)""", RegexOption.IGNORE_CASE),
+    Regex("""(:\w+\s*\)?\s+IS\s+NULL[\s)]+OR\b)|(\bOR[\s(]+:\w+\s*\)?\s+IS\s+NULL\b)""", RegexOption.IGNORE_CASE),
 )

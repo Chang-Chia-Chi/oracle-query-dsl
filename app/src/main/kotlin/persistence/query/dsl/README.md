@@ -86,16 +86,20 @@ class TicketRepository(private val jdbi: Jdbi) {
 - `null` skips a predicate. `inList(x, emptyList())` matches **nothing**; `notInList(x, emptyList())` filters nothing.
 - `""` throws, because Oracle stores it as `NULL`. Use `eqIfNotBlank` for form input, or `isNull`.
 - A second `eq` on one column in the same `AND` group throws, even if one value is `null`.
+- Filtering on a table that the query did not join throws. Give the `join` the same condition as the filter.
 - `join` is for 1:1 and N:1. Filter a 1:N relation with `EXISTS`, or rows multiply and pages and counts are wrong.
 - One alias is one join: the same join again is ignored, a different one throws. To repeat a join that binds a value,
   call `bind` once and reuse the placeholder.
 - Names starting with `__qb_` are reserved, and one statement takes one DSL object.
-- Always pass the statement through `bindTo` / `bindCountTo`. They also work around JDBI misreading `ESCAPE '\'`.
+- JDBI reads `\'` as an escaped quote, so `ESCAPE '\'` loses the parameters after it. The DSL writes `ESCAPE CHR(92)`,
+  the same character, and refuses `\'` in your raw predicates and join conditions. Avoid it in plain JDBI SQL too.
+- Oracle pads a `CHAR` column, and a bound value must have the same padding: `column<String>("code") { it.padEnd(5) }`.
 - The projection, `join` conditions, sort SQL and raw predicates are trusted text. Put values in with `bind`, never `$`.
 
 ## Raw SQL
 
-Inside a filter, use `ifNotNull` / `ifTrue` with `bind`. For locks, batch deletes, CTEs and LOB streaming, write plain
+Inside a filter, use `ifNotNull` / `ifTrue` with `bind(value)`, or `bind(column, value)` for a value that
+needs the column's conversion, such as an enum. For locks, batch deletes, CTEs and LOB streaming, write plain
 JDBI SQL. A dynamic filter still fits in:
 
 ```kotlin

@@ -143,6 +143,23 @@ class SelectQueryTest {
         }
     }
 
+    @Test
+    fun `a filter on a table that is not joined is rejected, in a nested group too`() {
+        assertConflict { where { eq(c.name, "Ann") } }
+        assertConflict { where { or { and { isNull(c.name) } } } }
+        assertConflict { where { inList(c.name, emptyList()) } }
+        val skipped = SelectQuery.from(o, "o.id") { where { eqIfNotBlank(c.name, " ") } }
+        assertEquals("SELECT o.id\nFROM orders o", skipped.toSql())
+        val joinedLater = SelectQuery.from(o, "o.id") {
+            where { isNull(CustomersTable.asAlias("C").name) }
+            join(c, "c.id = o.customer_id")
+        }
+        assertEquals(
+            "SELECT o.id\nFROM orders o\nJOIN customers c ON c.id = o.customer_id\nWHERE C.name IS NULL",
+            joinedLater.toSql(),
+        )
+    }
+
     @ParameterizedTest
     @ValueSource(ints = [0, -1, Int.MIN_VALUE])
     fun `a limit that returns nothing is rejected`(rows: Int) {

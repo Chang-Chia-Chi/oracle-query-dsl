@@ -47,7 +47,7 @@ class SelectQueryBuilder internal constructor(root: TableAlias) {
     }
 
     private fun register(kind: String, table: TableAlias, on: String) {
-        require(on.isNotBlank()) { "The join condition of $table must not be blank" }
+        requireRawSql(on, "join condition of $table")
         val joinSql = "$kind $table ON $on"
         val known = relations.putIfAbsent(table.alias.lowercase(), joinSql) ?: return
         check(normalize(known) == normalize(joinSql)) {
@@ -71,6 +71,8 @@ class SelectQuery private constructor(private val select: String, builder: Selec
     val params: Map<String, Any>
 
     init {
+        val notJoined = builder.where.usedAliases.filter { it.lowercase() !in builder.relations }
+        check(notJoined.isEmpty()) { "The filter uses $notJoined, which this query does not join" }
         val where = WhereClause(builder.where.render(), emptyMap()).toWhereSql()
         // One clause per line, so a `--` comment in a fragment cannot swallow the WHERE clause.
         source = (builder.relations.values + where).filter { it.isNotEmpty() }.joinToString("\n")

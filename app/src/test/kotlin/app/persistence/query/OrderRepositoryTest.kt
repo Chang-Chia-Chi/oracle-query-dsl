@@ -169,4 +169,10 @@ class OrderRepositoryTest {
         assertEquals(6L, repository.count(OrderCriteria()))
         assertEquals(1, counter.statements.size)
     }
+
+    @Test
+    fun `the counter does see an N+1`() {
+        listOf(1L, 2L, 3L).forEach { repository.count(OrderCriteria(customerIds = setOf(it))) }
+        assertEquals(3, counter.statements.size)
+    }
 }

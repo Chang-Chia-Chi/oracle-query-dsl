@@ -32,6 +32,7 @@ class OracleQueryRulesTest {
             """val sql = "SELECT 1 FROM t WHERE a = :__qb_0"""",
             """val sql = "SELECT 1 FROM t WHERE a IN (<__qb_3>)"""",
             """val sql = "SELECT 1 FROM t " + "WHERE a = :__qb_0"""",
+            """h.createQuery(SQL).bind("__qb_0", name)""",
         ],
     )
     fun `a hand-written reserved parameter is reported`(body: String) =
@@ -56,6 +57,12 @@ class OracleQueryRulesTest {
             """h.createQuery(if (ids.isEmpty()) "SELECT 1" else "SELECT §name")""",
             """h.createQuery("SELECT 1 §{q.toWhereSql()} ORDER BY §name")""",
             """h.execute("DROP TABLE §name")""",
+            """h.createQuery(buildSql(name))""",
+            """h.createQuery("SELECT 1 FROM X".replace("X", name))""",
+            """ifNotNull(name) { "l.sku = '§it'" }""",
+            """ifNotNull(name) { sku -> "l.sku = '§{sku.trim()}'" }""",
+            """ifNotNull(name to 1) { (a, b) -> "l.sku = §{bind(a)} AND l.no = §b" }""",
+            """ifTrue(true) { val sql = "x"; "l.no = §it" }""",
         ],
     )
     fun `anything else than DSL output inside SQL is reported`(body: String) =
@@ -73,6 +80,9 @@ class OracleQueryRulesTest {
             """val sql = "SELECT 1 " + "FROM t"; h.createQuery(sql)""",
             "h.createQuery(\"\"\"\n SELECT 1 FROM t\n\"\"\".trimIndent())",
             """h.createQuery(Statements.LOCK_NEXT)""",
+            """h.createQuery(file.readText())""",
+            """ifNotNull(name) { "EXISTS (SELECT 1 FROM §l WHERE §{l.id} = §{o.id} AND §{l.sku} = §{bind(it)})" }""",
+            """ifNotNull(name) { c -> val p = bind(c.at); "§{o.at} < §p" }""",
             """log("§name")""",
         ],
     )
@@ -83,6 +93,7 @@ class OracleQueryRulesTest {
         strings = [
             """val sql = "WHERE (:name IS NULL OR name = :name)"""",
             """val sql = "where :name is null or name = :name"""",
+            """val sql = "WHERE (:name) IS NULL OR name = :name"""",
             """val sql = "WHERE (:name IS NULL) OR name = :name"""",
             """val sql = "WHERE (name = :name OR :name IS NULL)"""",
             """val sql = "WHERE (:name IS NULL " + "OR name = :name)"""",
