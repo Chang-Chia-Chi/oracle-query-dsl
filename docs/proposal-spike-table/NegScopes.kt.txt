@@ -1,0 +1,8 @@
+fun negScopes(owner: Long?, title: String?) {
+    filter {
+        where { t.ownerId eq owner }                 // 1: nullable value in a required filter
+        where { t.note eq title }                    // 2: nullable value, nullable column
+        where { optional { t.ownerId eq owner } }    // 3: optional nested inside where
+        optional { t.ownerId eq "1" }                // 4: wrong type
+    }
+}

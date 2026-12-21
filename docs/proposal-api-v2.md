@@ -1,6 +1,6 @@
 # 提案：查詢 DSL v2，評估現成函式庫後自行打造
 
-狀態：草案。§7 已決定三項（結果讀取、表定義、金額），其餘待部門決定。日期：2026-12-21。
+狀態：草案。§7 只剩「寫入要不要納入」待部門決定。日期：2026-12-21。
 
 ## 1. 結論
 
@@ -140,7 +140,7 @@ val total: Long = query.count(handle)
 - 投影的標籤依目標 data class 的屬性產生（§6.1）。兩個欄位標籤相同（例如 `t.id` 和 `p.id`）時，建 query 就拋錯。
 - `count(handle)` 是獨立的方法，不會再發生 `bindTo` 和 `bindCountTo` 配錯。有 `GROUP BY` 或 `DISTINCT` 時，會自動改成 `SELECT COUNT(*) FROM (...)`。
 
-### 6.3 必要條件和可選條件分開
+### 6.3 必要條件和可選條件分開（已決定）
 
 現在所有運算子都會隱含跳過 `null`。對搜尋頁很方便，但如果像 `ownerId eq currentUser` 這種**權限條件**拿到 `null`，條件會靜悄悄消失，結果變成顯示全部資料。v2 分成兩個區塊：
 
@@ -148,6 +148,29 @@ val total: Long = query.count(handle)
 - `optional { }`：參數型別是 `T?`，`null` 跳過；字串空白也跳過。
 
 兩個區塊之間用 `AND` 連接。兩者內部都可以用 `or { }`、`and { }`、`not { }`。
+
+型別設計：
+
+```kotlin
+// 欄位型別一律非 null；data class 屬性可否為 null 另外記錄
+protected fun <T : Any> col(property: KProperty1<R, T>): Col<T>
+@JvmName("colNullable") protected fun <T : Any> col(property: KProperty1<R, T?>): Col<T>
+
+class WhereScope    { infix fun <T : Any> Col<T>.eq(value: T)  { ... } }   // 必要
+class OptionalScope { infix fun <T : Any> Col<T>.eq(value: T?) { ... } }   // null 跳過
+```
+
+- 兩個 scope 都標上 `@DslMarker`，所以 `optional { }` 不能寫在 `where { }` 裡面，反過來也一樣。
+- **不能用 `Col<out T?>` 來支援可為 null 的欄位。** 實驗中這樣寫時，`t.ownerId eq "1"` 竟然能編譯，因為 Kotlin 會把 `T` 推成 `Any`。改成「欄位型別一律非 null」後，型別檢查才恢復。
+- Java 方法回傳的平台型別（例如 `System.getProperty`）編譯器看不出會是 null。傳進 `where` 時，Kotlin 會在呼叫端自動做 null 檢查，直接拋 `NullPointerException`，不會讓條件消失。
+
+**已驗證**（[`proposal-spike-table/`](proposal-spike-table/)，`Scopes.kt` 和 `NegScopes.kt.txt`）：
+- 正確寫法可以編譯並輸出預期的條件。
+- 以下四種錯誤寫法都編譯失敗：
+  - 在 `where` 傳可為 null 的值
+  - 可為 null 的欄位在 `where` 傳可為 null 的值
+  - 把 `optional` 寫在 `where` 裡
+  - 型別不符
 
 ### 6.4 運算子
 
@@ -237,7 +260,7 @@ data class Payment(val id: Long, val amount: Money, val fee: Money?)
 
 ## 7. 待部門決定
 
-1. **null 語意**：照 §6.3 拆成 `where` 和 `optional`（建議），還是維持現在全部隱含跳過？
+1. ~~**null 語意**~~：**已決定**，拆成 `where` 和 `optional`（§6.3）。
 2. ~~**結果讀取**~~：**隨第 4 項決定**，用 `KotlinMapper` 對應回 data class，不再手寫 `ResultSet`（§6.1）。
 3. **寫入**：v2 要不要納入 `update`、`delete`、`insert`（§6.7）？
 4. ~~**表定義**~~：**已決定**，data class 當資料列、表定義從它推導（§6.1）。

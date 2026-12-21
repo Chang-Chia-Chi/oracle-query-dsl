@@ -15,15 +15,21 @@ abstract class Table<R : Any>(val table: String, val alias: String, private val 
     private val byProperty = linkedMapOf<String, Col<*>>()
     private val params = requireNotNull(row.primaryConstructor) { "$row needs a primary constructor" }.parameters
 
-    /** A column taken from a property of the row class: its name and type come from there. */
-    protected fun <T> col(property: KProperty1<R, T>): Col<T> {
+    /** A column taken from a non-null property of the row class: its name and type come from there. */
+    protected fun <T : Any> col(property: KProperty1<R, T>): Col<T> = register(property)
+
+    /** The same for a nullable property: the column type stays non-null, so filters keep their type check. */
+    @JvmName("colNullable")
+    protected fun <T : Any> col(property: KProperty1<R, T?>): Col<T> = register(property)
+
+    private fun <T : Any> register(property: KProperty1<R, *>): Col<T> {
         val param = params.single { it.name == property.name }
         val name = param.findAnnotation<ColumnName>()?.value ?: property.name.toSnakeCase()
         return Col<T>(alias, name, property.name).also { byProperty[property.name] = it }
     }
 
     /** A column that is not in the row class, e.g. one only used to filter. */
-    protected fun <T> column(name: String): Col<T> = Col(alias, name, name.toSnakeCase())
+    protected fun <T : Any> column(name: String): Col<T> = Col(alias, name, name.toSnakeCase())
 
     /** Every column of the row class, in constructor order; fails if the table forgot one. */
     fun rowColumns(): List<Col<*>> = params.map {

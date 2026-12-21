@@ -51,6 +51,7 @@ val t = TicketsTable("t")
 val p = PeopleTable("p")
 
 fun main() {
+    scopesDemo()
     val jdbi = Jdbi.create(System.getenv("JDBC_URL") ?: "jdbc:h2:mem:x;MODE=Oracle;DB_CLOSE_DELAY=-1", System.getenv("JDBC_USER") ?: "sa", System.getenv("JDBC_PASSWORD") ?: "")
     jdbi.useHandle<Exception> { h ->
         for (old in listOf("tickets", "people", "invoices")) runCatching { h.execute("DROP TABLE $old") }
