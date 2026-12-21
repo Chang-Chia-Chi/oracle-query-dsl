@@ -51,7 +51,7 @@ val t = TicketsTable("t")
 val p = PeopleTable("p")
 
 fun main() {
-    val jdbi = Jdbi.create(System.getenv("JDBC_URL") ?: "jdbc:h2:mem:x;MODE=Oracle;DB_CLOSE_DELAY=-1", System.getenv("JDBC_USER"), System.getenv("JDBC_PASSWORD"))
+    val jdbi = Jdbi.create(System.getenv("JDBC_URL") ?: "jdbc:h2:mem:x;MODE=Oracle;DB_CLOSE_DELAY=-1", System.getenv("JDBC_USER") ?: "sa", System.getenv("JDBC_PASSWORD") ?: "")
     jdbi.useHandle<Exception> { h ->
         for (old in listOf("tickets", "people", "invoices")) runCatching { h.execute("DROP TABLE $old") }
         h.execute("CREATE TABLE tickets (id NUMBER(19), owner_id NUMBER(19), tenant_id NUMBER(19), status VARCHAR2(10), ttl VARCHAR2(100), note VARCHAR2(100))")
