@@ -46,9 +46,9 @@ ORM 會追蹤實體狀態，負責 lazy loading、dirty checking 和自動 flush
 
 ## 4. 實驗結果
 
-程式碼在 [`proposal-spike/`](proposal-spike/)，執行方式：在該資料夾執行 `mvn compile`，再用 `java` 執行 `SpikeKt`。用的是 JDBI 3.54 和 H2 的 Oracle 模式。
+程式碼在 [`proposal-spike/`](proposal-spike/)。執行方式：在該資料夾執行 `mvn compile`，再用 `java` 執行 `SpikeKt`；設定 `JDBC_URL`、`JDBC_USER`、`JDBC_PASSWORD` 時連到 Oracle，沒設定時用 H2 的 Oracle 模式。
 
-**這個環境沒有 Docker，所以沒有在真正的 Oracle 上跑。** 不過以下問題都出在 SQL 的產生方式或 JDBI 的解析，與資料庫無關。
+**在 Oracle 23 Free（`gvenzl/oracle-free:23-slim-faststart`，ojdbc11 23.26.4，JDBI 3.54）和 H2 上都跑過，結果相同。**
 
 1. **MyBatis Dynamic SQL 能接 JDBI。** 用 `RenderingStrategies.SPRING_NAMED_PARAMETER` 產生 `:p1, :p2…`，直接 `handle.createQuery(sql).bindMap(params)` 就能執行。null 條件確實會跳過。
 2. **MyBatis 的 LIKE 不跳脫萬用字元。** 搜尋 `a_c` 會比對到 `abc`，搜尋 `50%` 會送出 `%50%%`。使用者輸入必須自己跳脫。
