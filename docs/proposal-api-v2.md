@@ -1,6 +1,6 @@
 # 提案：查詢 DSL v2，評估現成函式庫後自行打造
 
-狀態：草案。§7 只剩「寫入要不要納入」待部門決定。日期：2026-12-21。
+狀態：§7 的問題已全部決定，可以開始實作。日期：2026-12-21。
 
 ## 1. 結論
 
@@ -205,18 +205,54 @@ select(c.region, count(), sum(o.total)).from(o) {
 
 彙總運算式放在 `where` 裡會在建構時就報錯，不必等到 Oracle 回 ORA-00934。
 
-### 6.7 寫入（待決定是否納入）
+### 6.7 寫入（已決定納入）
 
 ```kotlin
-update(t) {
-    set(t.status, Status.CLOSED)
-    setIfPresent(t.note, note)              // 部分更新（patch）
-    setRaw(t.version, "${t.version} + 1")
-    where { t.id eq id; t.version eq version }
-}.execute(handle)                           // 回傳影響列數，方便做樂觀鎖
+// INSERT：直接寫入 data class；identity 欄位排除，回傳產生的 id
+val id: Long = insert(a, Account(0, "alice", Money.of("10.5"), note = null, version = 1)) {
+    exclude(a.id)
+    set(a.tenantId, tenant)                 // 不在 data class 裡的欄位
+}.executeReturning(handle, a.id)
+
+insertAll(a, accounts) { exclude(a.id); set(a.tenantId, tenant) }.execute(handle)   // 一個 JDBC batch
+
+// UPDATE：部分更新與樂觀鎖
+update(a) {
+    set(a.balance, Money.of("20"))          // 一定更新
+    setIfPresent(a.note, note)              // null 表示「沒傳」，不更新
+    setNull(a.note)                         // 明確清成 NULL；欄位不可為 null 時拋錯
+    setRaw(a.version, "${a.version} + 1")   // 可信任的 SQL 文字，例如 SYSTIMESTAMP
+    where { a.id eq id; a.version eq version }
+}.executeOne(handle)                        // 影響列數不是 1 就拋錯：樂觀鎖衝突
+
+// DELETE
+delete(a) { where { a.id eq id } }.execute(handle)
 ```
 
-沒有 `where` 時拒絕執行，除非明確呼叫 `allRows()`。`delete`、單筆 `insert` 同理。`MERGE` 不做。
+規則：
+- **`update`、`delete` 至少要有一個 `where { }`（必要條件）。** 只有 `optional { }` 的條件全部跳過時，會變成整張表都更新，所以 `optional` 不算數。真的要全表更新，要明確呼叫 `allRows()`。
+- **沒有任何欄位要更新時拋錯**（例如所有 `setIfPresent` 都拿到 null）。呼叫端可以先檢查 `isEmpty`。不送一句空的 SQL、回傳 0，是為了不和「樂觀鎖衝突」混淆。
+- **同一個欄位設兩次就拋錯。**
+- **寫入一樣拒絕 `""`**：Oracle 會把 `''` 存成 `NULL`，非 null 的 `String` 屬性存進去後就讀不回來。
+- `MERGE` 不做，用手寫 SQL。
+
+**已驗證**（[`proposal-spike-table/`](proposal-spike-table/) 的 `Write.kt`、`WriteDemo.kt`，Oracle 23 與 H2）：
+
+| 情境 | 結果 |
+|---|---|
+| insert 排除 identity 欄位，回傳產生的 id | 回傳 `1` |
+| `insertAll` 兩筆 | `[1, 1]` |
+| `UPDATE accounts a SET a.balance = …, a.version = a.version + 1 WHERE a.id = … AND a.version = …` | Oracle 接受帶別名的 SET，影響 1 列 |
+| 同一個 update 再跑一次（版本已過期） | `Expected 1 row on accounts a, changed 0` |
+| `setNull` 可為 null 的欄位 | 影響 1 列 |
+| `setNull` 不可為 null 的欄位 | 建 statement 時就拋 `a.name is not nullable` |
+| 沒有 `where`；或只有全部跳過的 `optional` | 都拋 `No required filter … Add where { } or call allRows()` |
+| 沒有欄位要更新 | 拋 `Nothing to set` |
+| insert `name = ""` | 拋 `"" given for a.name` |
+| 手寫 SQL 直接寫入 `''` | Oracle 存成 NULL，證明這個檢查有必要 |
+| Money 寫入後讀回 | `Money(amount=20.00)` |
+
+**實驗抓到的問題：null 必須帶 SQL 型別綁定。** JDBI 綁定沒有型別的 `null` 時用 `Types.OTHER`，Oracle 驅動直接拒絕（`ORA-17004: Invalid column type: 1111`）；**H2 卻接受**，所以只在 H2 上測不會發現。v2 的每個欄位都記住自己的 Kotlin 型別，綁定時一律用 `bindByType`。現有 v1 不受影響，因為 v1 從不綁定 null。
 
 ### 6.8 繼續手寫 SQL 的部分
 
@@ -234,6 +270,7 @@ CTE、`UNION`、`CONNECT BY`、`PIVOT`、`FOR UPDATE SKIP LOCKED`、LOB 串流�
 - 過濾或排序用到沒 join 的表時拋錯
 - 一個 statement 只放一個 DSL 物件；`__qb_` 是保留字
 - 原生 SQL 放進括號，避免 `OR` 擴大查詢範圍
+- 一律依欄位型別綁定（`bindByType`），null 才有 SQL 型別（§6.7）
 - detekt 與 ArchUnit 規則跟著新 API 更新
 
 ### 6.11 金額：`Money` 值類別（已決定）
@@ -258,20 +295,20 @@ data class Payment(val id: Long, val amount: Money, val fee: Money?)
 
 **已驗證**（Oracle 23）：讀回 `Money(amount=12.50)`，data class 比較為 `true`；`fee` 為 null 時讀成 null；`amount eq Money.of("12.5")` 可查到資料；`Money.of("1.005")` 拋 `ArithmeticException`。
 
-## 7. 待部門決定
+## 7. 部門決定
 
 1. ~~**null 語意**~~：**已決定**，拆成 `where` 和 `optional`（§6.3）。
 2. ~~**結果讀取**~~：**隨第 4 項決定**，用 `KotlinMapper` 對應回 data class，不再手寫 `ResultSet`（§6.1）。
-3. **寫入**：v2 要不要納入 `update`、`delete`、`insert`（§6.7）？
+3. ~~**寫入**~~：**已決定**，納入 `insert`、`insertAll`、`update`、`delete`（§6.7）。
 4. ~~**表定義**~~：**已決定**，data class 當資料列、表定義從它推導（§6.1）。
 5. ~~**金額**~~：**已決定**，用 `Money` 值類別（§6.11）。
 
 ## 8. 遷移與工作量
 
 - 新 API 放在新 package（例如 `persistence.query.dsl2`），與 v1 並存，repository 逐一遷移，最後再移除 v1。
-- 規模粗估：現在的核心約 380 行。v2 在 §7 都照建議且包含寫入的情況下，估計約 1,000–1,500 行，再加上同等規模的測試。這是依功能清單推估，不是量出來的數字。
+- 規模粗估：現在的核心約 380 行。依 §7 的決定（含寫入），v2 估計約 1,000–1,500 行，再加上同等規模的測試。這是依功能清單推估，不是量出來的數字；實驗程式（約 350 行，未含彙總、排序、分頁等）只能當作下限參考。
 - 現有 v1 的 `Order.total` 也受 §6.11 的問題影響，遷移時一併改成 `Money`。
-- 驗證沿用現有做法：golden SQL 測試不需要資料庫；每個運算子和小型組合都在 Oracle 23 上實際跑過。
+- 驗證沿用現有做法：golden SQL 測試不需要資料庫；每個運算子和小型組合都在 Oracle 23 上實際跑過。**不能只用 H2 測**：§6.7 的 null 綁定問題 H2 不會出現。
 
 ## 參考來源
 

@@ -7,7 +7,16 @@ import kotlin.reflect.KProperty1
 import kotlin.reflect.full.findAnnotation
 import kotlin.reflect.full.primaryConstructor
 
-class Col<T>(val alias: String, val name: String, val property: String) {
+class Col<T>(
+    val alias: String,
+    val name: String,
+    val property: String,
+    val nullable: Boolean = false,
+    /** The Kotlin type, so that a null is bound with a SQL type: Oracle rejects an untyped null. */
+    val type: Class<*> = Any::class.java,
+    /** Reads this column's value out of a row object; null for columns that are not in the row class. */
+    val valueOf: ((Any) -> Any?)? = null,
+) {
     override fun toString() = "$alias.$name"
 }
 
@@ -16,20 +25,27 @@ abstract class Table<R : Any>(val table: String, val alias: String, private val 
     private val params = requireNotNull(row.primaryConstructor) { "$row needs a primary constructor" }.parameters
 
     /** A column taken from a non-null property of the row class: its name and type come from there. */
-    protected fun <T : Any> col(property: KProperty1<R, T>): Col<T> = register(property)
+    protected fun <T : Any> col(property: KProperty1<R, T>): Col<T> = register(property, nullable = false)
 
     /** The same for a nullable property: the column type stays non-null, so filters keep their type check. */
     @JvmName("colNullable")
-    protected fun <T : Any> col(property: KProperty1<R, T?>): Col<T> = register(property)
+    protected fun <T : Any> col(property: KProperty1<R, T?>): Col<T> = register(property, nullable = true)
 
-    private fun <T : Any> register(property: KProperty1<R, *>): Col<T> {
+    private fun <T : Any> register(property: KProperty1<R, *>, nullable: Boolean): Col<T> {
         val param = params.single { it.name == property.name }
         val name = param.findAnnotation<ColumnName>()?.value ?: property.name.toSnakeCase()
-        return Col<T>(alias, name, property.name).also { byProperty[property.name] = it }
+        @Suppress("UNCHECKED_CAST")
+        val read = { row: Any -> (property as KProperty1<Any, *>).get(row) }
+        val type = (property.returnType.classifier as KClass<*>).javaObjectType
+        return Col<T>(alias, name, property.name, nullable, type, read).also { byProperty[property.name] = it }
     }
 
     /** A column that is not in the row class, e.g. one only used to filter. */
-    protected fun <T : Any> column(name: String): Col<T> = Col(alias, name, name.toSnakeCase())
+    protected inline fun <reified T : Any> column(name: String, nullable: Boolean = false): Col<T> =
+        column(name, nullable, T::class)
+
+    protected fun <T : Any> column(name: String, nullable: Boolean, type: KClass<T>): Col<T> =
+        Col(alias, name, name.toSnakeCase(), nullable, type.javaObjectType)
 
     /** Every column of the row class, in constructor order; fails if the table forgot one. */
     fun rowColumns(): List<Col<*>> = params.map {
