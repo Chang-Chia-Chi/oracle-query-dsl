@@ -1,6 +1,6 @@
 package app.domain
 
-import java.math.BigDecimal
+import money.Money
 import java.time.LocalDateTime
 
 enum class OrderStatus { NEW, PAID, SHIPPED, CANCELLED }
@@ -12,7 +12,7 @@ data class Order(
     val customerId: Long,
     val status: OrderStatus,
     val reference: String?,
-    val total: BigDecimal,
+    val total: Money,
     val createdAt: LocalDateTime,
     val items: List<OrderItem>,
 )

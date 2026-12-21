@@ -1,0 +1,7 @@
+fun negative() {
+    val wrongType: Col<String> = TicketsTable("x").id      // Long column as String
+    select(t).optional { t.ownerId eq "1" }                  // String into a Long column
+}
+class WrongRow(alias: String) : Table<Ticket>("tickets", alias, Ticket::class) {
+    val team = col(Person::team)                              // property of another class
+}

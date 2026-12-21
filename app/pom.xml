@@ -19,6 +19,17 @@
             <version>${jdbi.version}</version>
             <scope>compile</scope>
         </dependency>
+        <!-- The v2 DSL (persistence.sql) maps rows to data classes with JDBI's KotlinMapper. -->
+        <dependency>
+            <groupId>org.jdbi</groupId>
+            <artifactId>jdbi3-kotlin</artifactId>
+            <version>${jdbi.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <artifactId>kotlin-reflect</artifactId>
+            <version>${kotlin.version}</version>
+        </dependency>
         <dependency>
             <groupId>com.tngtech.archunit</groupId>
             <artifactId>archunit</artifactId>

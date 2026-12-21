@@ -16,8 +16,8 @@ import persistence.query.dsl.WhereClause
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class DslOnOracleTest {
     private val jdbi = OracleDb.jdbi
-    private val o = OrdersTable.asAlias("o")
-    private val c = CustomersTable.asAlias("c")
+    private val o = V1OrdersTable.asAlias("o")
+    private val c = V1CustomersTable.asAlias("c")
     private val long = Long::class.javaObjectType
 
     private enum class Sort(override val orderBySql: String) : OrderSort { BY_ID("o.id") }

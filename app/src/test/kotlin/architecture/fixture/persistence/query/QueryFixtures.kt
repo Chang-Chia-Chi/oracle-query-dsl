@@ -23,3 +23,12 @@ class PlainQuery(private val jdbi: Jdbi) {
         }
     }
 }
+
+class QueryReadingSql {
+    fun filter() = persistence.sql.SqlFilter.build {}.toAndSql()
+}
+
+class QueryWritingSql {
+    fun purge(handle: org.jdbi.v3.core.Handle) =
+        persistence.sql.delete(persistence.sql.o) { allRows() }.execute(handle)
+}
