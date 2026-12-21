@@ -67,7 +67,13 @@ abstract class Conditions internal constructor(internal val scope: Scope, privat
     }
 
     /** `%`, `_` and `\` in [value] are ordinary characters. */
-    internal fun addLike(expression: Expression<String>, value: String, lead: String, trail: String, ignoreCase: Boolean) {
+    internal fun addLike(
+        expression: Expression<String>,
+        value: String,
+        lead: String,
+        trail: String,
+        ignoreCase: Boolean,
+    ) {
         use(expression)
         val escaped = value.replace(LIKE_SPECIAL) { "\\${it.value}" }
         val placeholder = scope.params.bind(expression, "$lead$escaped$trail")
@@ -211,7 +217,10 @@ class WhereScope internal constructor(scope: Scope, isAnd: Boolean = true) : Con
 @Suppress("TooManyFunctions") // one function per SQL operator is the point of the class
 class OptionalScope internal constructor(scope: Scope, isAnd: Boolean = true) : Conditions(scope, isAnd) {
     /** `this = value`. */
-    infix fun <T : Any> Expression<T>.eq(value: T?) = checkEq(this).also { given(value)?.let { compare(this, "=", it) } }
+    infix fun <T : Any> Expression<T>.eq(value: T?) {
+        checkEq(this)
+        given(value)?.let { compare(this, "=", it) }
+    }
 
     /** `this <> value`. */
     infix fun <T : Any> Expression<T>.ne(value: T?) = given(value)?.let { compare(this, "<>", it) }
@@ -254,13 +263,16 @@ class OptionalScope internal constructor(scope: Scope, isAnd: Boolean = true) : 
     infix fun Expression<String>.endsWith(value: String?) = likeIfGiven(this, value, "%", "", ignoreCase = false)
 
     /** [startsWith] ignoring case. */
-    infix fun Expression<String>.startsWithIgnoreCase(value: String?) = likeIfGiven(this, value, "", "%", ignoreCase = true)
+    infix fun Expression<String>.startsWithIgnoreCase(value: String?) =
+        likeIfGiven(this, value, "", "%", ignoreCase = true)
 
     /** [contains] ignoring case. */
-    infix fun Expression<String>.containsIgnoreCase(value: String?) = likeIfGiven(this, value, "%", "%", ignoreCase = true)
+    infix fun Expression<String>.containsIgnoreCase(value: String?) =
+        likeIfGiven(this, value, "%", "%", ignoreCase = true)
 
     /** [endsWith] ignoring case. */
-    infix fun Expression<String>.endsWithIgnoreCase(value: String?) = likeIfGiven(this, value, "%", "", ignoreCase = true)
+    infix fun Expression<String>.endsWithIgnoreCase(value: String?) =
+        likeIfGiven(this, value, "%", "", ignoreCase = true)
 
     /** A nested `AND` group; left out when nothing in it is given. */
     fun and(block: OptionalScope.() -> Unit) = group(OptionalScope(scope, isAnd = true), negate = false, block)
@@ -284,7 +296,13 @@ class OptionalScope internal constructor(scope: Scope, isAnd: Boolean = true) : 
 
     private fun <T : Any> given(value: T?): T? = value?.takeUnless { it is String && it.isBlank() }
 
-    private fun likeIfGiven(expression: Expression<String>, value: String?, lead: String, trail: String, ignoreCase: Boolean) {
+    private fun likeIfGiven(
+        expression: Expression<String>,
+        value: String?,
+        lead: String,
+        trail: String,
+        ignoreCase: Boolean,
+    ) {
         given(value)?.let { addLike(expression, it, lead, trail, ignoreCase) }
     }
 }

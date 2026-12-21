@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // one function per SQL aggregate and sort direction
+
 package persistence.sql
 
 import java.math.BigDecimal

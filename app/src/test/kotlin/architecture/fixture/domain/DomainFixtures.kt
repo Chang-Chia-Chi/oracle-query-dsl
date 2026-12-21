@@ -9,3 +9,7 @@ class DomainUsingDsl {
 class DomainHoldingDsl(val filter: WhereClause?)
 
 class PlainDomain(val name: String)
+
+class DomainUsingSql {
+    fun filter() = persistence.sql.SqlFilter.build {}.toWhereSql()
+}

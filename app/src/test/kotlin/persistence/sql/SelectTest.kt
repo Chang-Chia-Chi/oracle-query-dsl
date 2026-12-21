@@ -61,7 +61,8 @@ class SelectTest {
             join(c) { c.id eq o.customerId }
         }
         assertEquals(
-            "SELECT o.id, o.ref AS \"reference\", c.name, c.region\nFROM sql_orders o\nJOIN sql_customers c ON c.id = o.customer_id",
+            "SELECT o.id, o.ref AS \"reference\", c.name, c.region\nFROM sql_orders o\n" +
+                "JOIN sql_customers c ON c.id = o.customer_id",
             query.toSql(),
         )
     }
@@ -91,7 +92,8 @@ class SelectTest {
 
     @Test
     fun `aggregates go through into, group by and having, and the count wraps the grouped query`() {
-        val query = selectInto<RegionTotal>(c.region, count().into(RegionTotal::orders), sum(o.total).into(RegionTotal::total))
+        val items = arrayOf(c.region, count().into(RegionTotal::orders), sum(o.total).into(RegionTotal::total))
+        val query = selectInto<RegionTotal>(*items)
             .from(o) {
                 join(c) { c.id eq o.customerId }
                 where { o.status ne Status.NEW }
@@ -241,7 +243,9 @@ class SelectTest {
         }
         assertThrows(IllegalArgumentException::class.java) { selectFrom(o) { orderBy(o.id); seekAfter(1L, 2L) } }
         assertThrows(IllegalArgumentException::class.java) { selectFrom(o) { orderBy(o.id); seekAfter("1") } }
-        assertThrows(IllegalArgumentException::class.java) { selectFrom(o) { orderBy(o.createdAt, o.id); seekAfter(at, null) } }
+        assertThrows(IllegalArgumentException::class.java) {
+            selectFrom(o) { orderBy(o.createdAt, o.id); seekAfter(at, null) }
+        }
         assertThrows(IllegalStateException::class.java) { selectFrom(o) { orderBy(o.id); seekAfter(1L); offset(10) } }
     }
 

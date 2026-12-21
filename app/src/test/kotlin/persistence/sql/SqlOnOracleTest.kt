@@ -20,8 +20,11 @@ class SqlOnOracleTest {
 
     @BeforeAll
     fun fill() = jdbi.useHandle<Exception> { h ->
-        listOf("sql_items", "sql_orders", "sql_customers").forEach { runCatching { h.execute("DROP TABLE $it") } }
-        h.execute("CREATE TABLE sql_customers (id NUMBER(19) PRIMARY KEY, name VARCHAR2(50) NOT NULL, region VARCHAR2(10))")
+        listOf("DROP TABLE sql_items", "DROP TABLE sql_orders", "DROP TABLE sql_customers")
+            .forEach { drop -> runCatching { h.execute(drop) } }
+        h.execute(
+            "CREATE TABLE sql_customers (id NUMBER(19) PRIMARY KEY, name VARCHAR2(50) NOT NULL, region VARCHAR2(10))",
+        )
         h.execute(
             """
             CREATE TABLE sql_orders (
@@ -130,14 +133,19 @@ class SqlOnOracleTest {
                 orderBy(o.id)
             }.list(it)
         }
-        assertEquals(listOf(OrderWithCustomer(3, "AxB", "Bob", "US"), OrderWithCustomer(4, """x\y""", "Cid", null)), rows)
+        val expected = listOf(OrderWithCustomer(3, "AxB", "Bob", "US"), OrderWithCustomer(4, """x\y""", "Cid", null))
+        assertEquals(expected, rows)
     }
 
     @Test
     fun `exists filters on a 1-to-N relation without multiplying rows`() {
         assertFinds(1, 2) { exists(i) { i.orderId eq o.id; i.sku eq "SKU-1" } }
         assertFinds(3, 4) { notExists(i) { i.orderId eq o.id } }
-        assertEquals(listOf(1L), ids { optional { whenPresent("SKU-2") { s -> exists(i) { i.orderId eq o.id; i.sku eq s } } } })
+        val withSku = { sku: String? ->
+            ids { optional { whenPresent(sku) { s -> exists(i) { i.orderId eq o.id; i.sku eq s } } } }
+        }
+        assertEquals(listOf(1L), withSku("SKU-2"))
+        assertEquals(listOf(1L, 2L, 3L, 4L), withSku(null))
     }
 
     @Test
@@ -214,7 +222,8 @@ class SqlOnOracleTest {
     fun `a filter inside hand-written SQL`() {
         val filter = SqlFilter.build { optional { o.status eq Status.PAID; o.note eq null } }
         val found = handle { h ->
-            filter.bindTo(h.createQuery("SELECT o.id FROM sql_orders o WHERE o.tenant_id = :tenant ${filter.toAndSql()}"))
+            val sql = "SELECT o.id FROM sql_orders o WHERE o.tenant_id = :tenant ${filter.toAndSql()}"
+            filter.bindTo(h.createQuery(sql))
                 .bind("tenant", 7L).mapTo(Long::class.javaObjectType).list()
         }
         assertEquals(listOf(2L), found)

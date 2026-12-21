@@ -31,7 +31,8 @@ class ConditionsTest {
         }
         val expected = "WHERE o.id = :__qb_0 AND o.status <> :__qb_1 AND o.id > :__qb_2 AND o.id >= :__qb_3 " +
             "AND o.id < :__qb_4 AND o.id <= :__qb_5 AND o.customer_id = o.id " +
-            "AND o.total BETWEEN :__qb_6 AND :__qb_7 AND o.id IN (:__qb_8, :__qb_9) AND o.customer_id NOT IN (:__qb_10) " +
+            "AND o.total BETWEEN :__qb_6 AND :__qb_7 AND o.id IN (:__qb_8, :__qb_9) " +
+            "AND o.customer_id NOT IN (:__qb_10) " +
             "AND o.note IS NULL AND o.ref IS NOT NULL AND o.ref LIKE :__qb_11 ESCAPE CHR(92) " +
             "AND o.ref LIKE :__qb_12 ESCAPE CHR(92) AND o.ref LIKE :__qb_13 ESCAPE CHR(92) " +
             "AND UPPER(o.ref) LIKE UPPER(:__qb_14) ESCAPE CHR(92)"
@@ -75,7 +76,8 @@ class ConditionsTest {
             }
         }
         assertEquals(
-            "WHERE o.id = :__qb_0 AND o.total >= :__qb_1 AND o.total <= :__qb_2 AND (o.ref LIKE :__qb_3 ESCAPE CHR(92)) " +
+            "WHERE o.id = :__qb_0 AND o.total >= :__qb_1 AND o.total <= :__qb_2 " +
+                "AND (o.ref LIKE :__qb_3 ESCAPE CHR(92)) " +
                 "AND NOT (o.status = :__qb_4) " +
                 "AND (EXISTS (SELECT 1 FROM sql_items i WHERE i.order_id = o.id AND i.sku = :__qb_5))",
             some.toWhereSql(),

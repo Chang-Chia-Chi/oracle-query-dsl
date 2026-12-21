@@ -1,6 +1,8 @@
 # 提案：查詢 DSL v2，評估現成函式庫後自行打造
 
-狀態：§7 的問題已全部決定，可以開始實作。日期：2026-12-21。
+狀態：已實作，程式在 `app/src/main/kotlin/persistence/sql/`，用法見該資料夾的 README。日期：2026-12-21。
+
+實作與本草案的差異：查詢的入口是 `selectFrom(t) { }`（草案寫 `select(t).from(t)`）；投影標籤和欄位名不同時輸出 `expr AS "label"`（加引號，避免 Oracle 轉成大寫後對不上）。
 
 ## 1. 結論
 
@@ -110,7 +112,7 @@ private val t = TicketsTable("t")
 ### 6.2 查詢
 
 ```kotlin
-val query = select(t).from(t) {
+val query = selectFrom(t) {
     leftJoinIfUsed(p) { p.id eq t.ownerId }        // where、投影或排序用到 p 才輸出
     where { t.tenantId eq tenant }                 // 必要條件：不接受 null（編譯期檢查）
     optional {                                     // 可選條件：null 或空白就跳過
@@ -305,8 +307,8 @@ data class Payment(val id: Long, val amount: Money, val fee: Money?)
 
 ## 8. 遷移與工作量
 
-- 新 API 放在新 package（例如 `persistence.query.dsl2`），與 v1 並存，repository 逐一遷移，最後再移除 v1。
-- 規模粗估：現在的核心約 380 行。依 §7 的決定（含寫入），v2 估計約 1,000–1,500 行，再加上同等規模的測試。這是依功能清單推估，不是量出來的數字；實驗中的框架程式（Mini.kt、Write.kt、Scopes.kt 共 271 行，未含彙總、排序、分頁、大部分運算子）只能當作下限參考。
+- 新 API 放在新 package `persistence.sql`，與 v1 並存，repository 逐一遷移，最後再移除 v1。
+- 規模粗估：現在的核心約 380 行。依 §7 的決定（含寫入），v2 估計約 1,000–1,500 行，再加上同等規模的測試。這是依功能清單推估，不是量出來的數字；實驗中的框架程式（Mini.kt、Write.kt、Scopes.kt 共 271 行，未含彙總、排序、分頁、大部分運算子）只能當作下限參考。實作後實際量到：v2 共 710 行程式碼（不含空行和註解，檔案總長 1,152 行），ArchUnit 測試把上限定在 900 行。
 - 現有 v1 的 `Order.total` 也受 §6.11 的問題影響，遷移時一併改成 `Money`。
 - 驗證沿用現有做法：golden SQL 測試不需要資料庫；每個運算子和小型組合都在 Oracle 23 上實際跑過。**不能只用 H2 測**：§6.7 的 null 綁定問題 H2 不會出現。
 

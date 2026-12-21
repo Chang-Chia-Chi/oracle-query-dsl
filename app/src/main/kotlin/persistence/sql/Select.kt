@@ -30,6 +30,7 @@ internal class Join(val kind: String, val table: Table<*>, val on: WhereScope.()
 
 /** The parts of a query besides its projection. */
 @SqlDsl
+@Suppress("TooManyFunctions") // one function per SQL clause is the point of the class
 class SelectBuilder internal constructor(internal val root: Table<*>) {
     internal val params = Params()
     internal val scope = Scope(params)
@@ -246,7 +247,8 @@ class Query<R : Any> internal constructor(
             do {
                 // A join's condition may read another optional join, which is then needed too.
                 wanted.flatMap { aliasesOf(it) }.let(used::addAll)
-                val more = builder.joins.values.filter { it.ifUsed && it !in wanted && it.table.alias.lowercase() in used }
+                val more = builder.joins.values
+                    .filter { it.ifUsed && it !in wanted && it.table.alias.lowercase() in used }
                 wanted += more
             } while (more.isNotEmpty())
             return builder.joins.values.filter { it in wanted }.map { join ->
@@ -270,17 +272,17 @@ class Query<R : Any> internal constructor(
                 require(!expression.isAggregate && !(expression is Col<*> && expression.nullable)) {
                     "seekAfter cannot follow $expression: a key must be a column that is never NULL"
                 }
-                require(expression.type.isInstance(value)) { "seekAfter got ${value::class.simpleName} for $expression" }
+                require(expression.type.isInstance(value)) {
+                    "seekAfter got ${value::class.simpleName} for $expression"
+                }
                 builder.params.bind(expression, value)
             }
             fun after(i: Int) = "${keys[i].expression.sql} ${if (keys[i].descending) "<" else ">"} ${placeholders[i]}"
-            val terms = keys.indices.map { i ->
-                ((0 until i).map { "${keys[it].expression.sql} = ${placeholders[it]}" } + after(i)).joinToString(" AND ")
-            }
-            if (terms.size == 1) return terms.single()
+            fun equal(i: Int) = "${keys[i].expression.sql} = ${placeholders[i]}"
+            val terms = keys.indices.map { i -> ((0 until i).map(::equal) + after(i)).joinToString(" AND ") }
             // The first condition alone is a range Oracle can seek to in an index on the keys.
             val first = "${keys[0].expression.sql} ${if (keys[0].descending) "<=" else ">="} ${placeholders[0]}"
-            return "$first AND (${terms.joinToString(" OR ") { "($it)" }})"
+            return terms.singleOrNull() ?: "$first AND (${terms.joinToString(" OR ") { "($it)" }})"
         }
 
         fun paging(builder: SelectBuilder): String? {

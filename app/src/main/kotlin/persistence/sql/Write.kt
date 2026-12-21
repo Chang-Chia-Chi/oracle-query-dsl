@@ -3,7 +3,8 @@ package persistence.sql
 import org.jdbi.v3.core.Handle
 
 /** Inserts [row] into [table]; [block] can [Insert.exclude] an identity column or [Insert.set] one not in [R]. */
-fun <R : Any> insert(table: Table<R>, row: R, block: Insert<R>.() -> Unit = {}) = Insert(table, listOf(row)).apply(block)
+fun <R : Any> insert(table: Table<R>, row: R, block: Insert<R>.() -> Unit = {}) =
+    Insert(table, listOf(row)).apply(block)
 
 /** [insert] for many rows, sent as one JDBC batch. */
 fun <R : Any> insertAll(table: Table<R>, rows: List<R>, block: Insert<R>.() -> Unit = {}) =
