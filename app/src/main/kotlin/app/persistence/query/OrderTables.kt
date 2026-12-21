@@ -1,8 +1,8 @@
 package app.persistence.query
 
 import app.domain.OrderStatus
+import money.Money
 import persistence.sql.Table
-import java.math.BigDecimal
 import java.time.LocalDateTime
 
 // The rows of `db/orders.sql`, one data class per table. They stay in the persistence layer: the domain's Order also
@@ -13,7 +13,7 @@ internal data class OrderRow(
     val customerId: Long,
     val status: OrderStatus,
     val reference: String?,
-    val total: BigDecimal,
+    val total: Money,
     val createdAt: LocalDateTime,
 )
 

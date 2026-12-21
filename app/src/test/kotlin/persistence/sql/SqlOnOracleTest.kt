@@ -1,6 +1,7 @@
 package persistence.sql
 
 import app.persistence.query.OracleDb
+import money.Money
 import org.jdbi.v3.core.Handle
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows

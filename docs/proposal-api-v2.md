@@ -309,7 +309,7 @@ data class Payment(val id: Long, val amount: Money, val fee: Money?)
 
 - 新 API 放在新 package `persistence.sql`，與 v1 並存，repository 逐一遷移，最後再移除 v1。
 - 規模粗估：現在的核心約 380 行。依 §7 的決定（含寫入），v2 估計約 1,000–1,500 行，再加上同等規模的測試。這是依功能清單推估，不是量出來的數字；實驗中的框架程式（Mini.kt、Write.kt、Scopes.kt 共 271 行，未含彙總、排序、分頁、大部分運算子）只能當作下限參考。實作後實際量到：v2 共 710 行程式碼（不含空行和註解，檔案總長 1,152 行），ArchUnit 測試把上限定在 900 行。
-- 現有 v1 的 `Order.total` 也受 §6.11 的問題影響，遷移時一併改成 `Money`。
+- 現有 v1 的 `Order.total` 也受 §6.11 的問題影響，遷移時一併改成 `Money`。（已完成：`OrderRepository` 改用 v2，`Order.total` 改成 `Money`。`Money` 放在獨立的 `money` package，不依賴任何框架，domain 可以直接用；`persistence.sql.installSqlDsl()` 負責讓 JDBI 讀寫它。ArchUnit 規則確保 `money` 只依賴 JDK 和 Kotlin。）
 - 驗證沿用現有做法：golden SQL 測試不需要資料庫；每個運算子和小型組合都在 Oracle 23 上實際跑過。**不能只用 H2 測**：§6.7 的 null 綁定問題 H2 不會出現。
 
 ## 參考來源

@@ -8,6 +8,7 @@ A small, type-safe query builder for Oracle on Kotlin and JDBI. It is a folder t
 | `app/src/test/kotlin/persistence/query/dsl/` | the same path under `src/test/kotlin/` | optional: its tests, no database needed |
 | `app/src/test/kotlin/architecture/ArchitectureRules.kt` | any test folder | optional: ArchUnit rules |
 | `app/src/main/kotlin/persistence/sql/` | `src/main/kotlin/persistence/sql/` | v2, optional: typed `SELECT`/`INSERT`/`UPDATE`/`DELETE` on data classes; also needs `jdbi3-kotlin` and `kotlin-reflect`, and `installSqlDsl()` on the `Jdbi` |
+| `app/src/main/kotlin/money/` | `src/main/kotlin/money/` | with v2: `Money`, a domain type with no dependencies |
 | `app/src/test/kotlin/persistence/sql/` | the same path under `src/test/kotlin/` | optional: v2's tests (golden SQL, and Oracle 23) |
 | `detekt-rules/` and the `oracle-query` block of `config/detekt/detekt.yml` | a Maven module | optional: detekt rules; `app/pom.xml` shows how to run them |
 

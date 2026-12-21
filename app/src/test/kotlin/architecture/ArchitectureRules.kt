@@ -4,6 +4,7 @@ import com.tngtech.archunit.base.DescribedPredicate
 import com.tngtech.archunit.core.domain.JavaAccess
 import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.lang.ArchRule
+import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import org.jdbi.v3.core.Handle
 import org.jdbi.v3.core.Jdbi
@@ -12,6 +13,7 @@ private const val QUERY_LAYER = "..persistence.query.."
 private const val QUERY_DSL = "..persistence.query.dsl.."
 private const val PERSISTENCE = "..persistence.."
 private const val SQL_DSL = "..persistence.sql.."
+private const val MONEY = "money.."
 private val WRITES = setOf("Insert", "Update", "Delete", "WriteKt")
 private val TRANSACTION_CALLS = setOf("inTransaction", "useTransaction")
 
@@ -47,4 +49,11 @@ object ArchitectureRules {
         .that().resideInAPackage(QUERY_LAYER)
         .should().dependOnClassesThat(SqlWrite)
         .because("the query layer only reads; writes belong to the tx layer")
+
+    /** Domain classes hold [money.Money], so it must not bring persistence (or anything else) along. */
+    val moneyDependsOnNothing: ArchRule = classes()
+        .that().resideInAPackage(MONEY)
+        .should().onlyDependOnClassesThat()
+        .resideInAnyPackage(MONEY, "java..", "kotlin..", "org.jetbrains.annotations..")
+        .because("Money is a domain value type")
 }

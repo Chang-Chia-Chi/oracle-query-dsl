@@ -24,6 +24,7 @@ class CompilationTest {
     private val dsl = Path.of("src/main/kotlin/persistence/query/dsl")
     private val library = listOf(KotlinVersion::class.java, Jdbi::class.java).map(::locationOf)
     private val sql = Path.of("src/main/kotlin/persistence/sql")
+    private val money = Path.of("src/main/kotlin/money")
     private val sqlLibrary = library + listOf(KotlinMapper::class.java, Class.forName("kotlin.reflect.full.KClasses"))
         .map(::locationOf)
 
@@ -107,7 +108,7 @@ class CompilationTest {
         val examples = Regex("```kotlin\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(readme)
             .mapIndexed { index, block -> source("Readme$index.kt", block.groupValues[1]) }.toList()
         assertEquals(3, examples.size)
-        val (exit, messages) = compile(listOf(sql) + examples, sqlLibrary)
+        val (exit, messages) = compile(listOf(sql, money) + examples, sqlLibrary)
         assertEquals("", messages)
         assertEquals(ExitCode.OK, exit)
     }

@@ -36,7 +36,7 @@ fun countDistinct(of: Expression<*>): Expression<Long> {
     return Aggregate("COUNT(DISTINCT ${of.sql})", Long::class.javaObjectType, of.aliases)
 }
 
-/** `SUM(expression)`, of the same type: a sum of [Money] is [Money]. */
+/** `SUM(expression)`, of the same type: a sum of `Money` is `Money`. */
 fun <T : Any> sum(of: Expression<T>): Expression<T> = aggregate("SUM", of, of.type)
 
 /** `MIN(expression)`. */

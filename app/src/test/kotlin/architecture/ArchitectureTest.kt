@@ -14,6 +14,8 @@ import architecture.fixture.persistence.tx.PlainTx
 import architecture.fixture.persistence.tx.TxUsingDsl
 import architecture.fixture.persistence.tx.TxWritingSql
 import com.tngtech.archunit.core.importer.ClassFileImporter
+import money.Money
+import money.fixture.AmountWithJdbi
 import com.tngtech.archunit.lang.ArchRule
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -41,6 +43,7 @@ class ArchitectureTest {
         ArchitectureRules.queryLayerOpensNoTransaction.check(production)
         ArchitectureRules.sqlStaysInPersistence.check(production)
         ArchitectureRules.queryLayerDoesNotWrite.check(production)
+        ArchitectureRules.moneyDependsOnNothing.check(production)
     }
 
     @ParameterizedTest
@@ -84,6 +87,12 @@ class ArchitectureTest {
     @Test
     fun `v2 reads in the query layer and writes in the tx layer are accepted`() =
         ArchitectureRules.queryLayerDoesNotWrite.checkOn(QueryReadingSql::class.java, TxWritingSql::class.java)
+
+    @Test
+    fun `Money with a persistence dependency is rejected, plain Money is accepted`() {
+        ArchitectureRules.moneyDependsOnNothing.rejects(AmountWithJdbi::class.java)
+        ArchitectureRules.moneyDependsOnNothing.checkOn(Money::class.java)
+    }
 
     /** Counts every line that is neither blank nor a comment. */
     private fun linesOfCode(folder: String) = Path.of(folder).listDirectoryEntries("*.kt")

@@ -199,7 +199,7 @@ class WhereScope internal constructor(scope: Scope, isAnd: Boolean = true) : Con
         return scope.params.bind(value, type, "bind()")
     }
 
-    /** [bind] with the type of [expression], e.g. for a [Money] compared in raw SQL. */
+    /** [bind] with the type of [expression], e.g. for a `Money` compared in raw SQL. */
     fun <T : Any> bind(expression: Expression<T>, value: T): String = scope.params.bind(expression, value)
 
     private fun pattern(value: String) = value.also { require(it.isNotBlank()) { "A blank pattern matches every row" } }

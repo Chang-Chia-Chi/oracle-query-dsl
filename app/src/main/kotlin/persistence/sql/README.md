@@ -10,12 +10,13 @@ v1 (`persistence/query/dsl/`) stays as it is; both can live in one project.
 
 ## Install
 
-Copy this folder to `src/main/kotlin/persistence/sql/`. It needs:
+Copy this folder to `src/main/kotlin/persistence/sql/`, and [`money/`](../../money/Money.kt) to
+`src/main/kotlin/money/`: `Money` is a domain type, so it lives outside the persistence layer. This folder needs:
 
 - `org.jdbi:jdbi3-core` and `org.jdbi:jdbi3-kotlin` (rows are read with `KotlinMapper`);
 - `org.jetbrains.kotlin:kotlin-reflect` (a table reads its data class's constructor).
 
-Then call `installSqlDsl()` once where the `Jdbi` is made: it teaches JDBI to read and bind [`Money`](Money.kt).
+Then call `installSqlDsl()` once where the `Jdbi` is made: it teaches JDBI to read and bind `Money`.
 
 Optional: the tests in `src/test/kotlin/persistence/sql/` (golden SQL without a database, and `SqlOnOracleTest`
 against Oracle 23), and the guardrails in `detekt-rules/` and `src/test/kotlin/architecture/`.
@@ -23,9 +24,9 @@ against Oracle 23), and the guardrails in `detekt-rules/` and `src/test/kotlin/a
 ## Reading
 
 ```kotlin
+import money.Money
 import org.jdbi.v3.core.Jdbi
 import org.jdbi.v3.core.mapper.reflect.ColumnName
-import persistence.sql.Money
 import persistence.sql.Table
 import persistence.sql.count
 import persistence.sql.desc
@@ -135,8 +136,8 @@ What the `where { }` block offers: `eq ne gt gte lt lte` (to a value or to anoth
 ## Writing
 
 ```kotlin
+import money.Money
 import org.jdbi.v3.core.Handle
-import persistence.sql.Money
 import persistence.sql.delete
 import persistence.sql.insert
 import persistence.sql.update

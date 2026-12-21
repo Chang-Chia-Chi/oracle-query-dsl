@@ -5,6 +5,7 @@ import app.domain.OrderCriteria
 import app.domain.OrderCursor
 import app.domain.OrderItem
 import app.domain.OrderStatus
+import money.Money
 import org.jdbi.v3.core.statement.SqlLogger
 import org.jdbi.v3.core.statement.SqlStatements
 import org.junit.jupiter.api.AfterAll
@@ -14,7 +15,6 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
-import java.math.BigDecimal
 
 /**
  * Orders 1 to 4 are one hour apart; 5 and 6 have the time of 4.
@@ -71,7 +71,7 @@ class OrderRepositoryTest {
             customerId = 1,
             status = OrderStatus.NEW,
             reference = "A_1",
-            total = BigDecimal("10.5"),
+            total = Money.of("10.50"), // NUMBER(12,2) returns 10.5; Money compares by amount
             createdAt = start,
             items = listOf(OrderItem("pen", 2), OrderItem("ink", 2)),
         )

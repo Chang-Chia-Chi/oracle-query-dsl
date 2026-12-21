@@ -1,5 +1,6 @@
 package persistence.sql
 
+import money.Money
 import org.jdbi.v3.core.statement.ColonPrefixSqlParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
