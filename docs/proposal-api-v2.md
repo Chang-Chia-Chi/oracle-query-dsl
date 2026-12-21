@@ -1,6 +1,6 @@
 # 提案：查詢 DSL v2，評估現成函式庫後自行打造
 
-狀態：草案，待部門決定 §7 的問題。日期：2026-12-21。
+狀態：草案。§7 已決定兩項（表定義、金額），其餘待部門決定。日期：2026-12-21。
 
 ## 1. 結論
 
@@ -13,7 +13,7 @@
   - Querydsl：產生的 `ESCAPE '\'` 交給 JDBI 執行時會出錯，實驗已重現（§4）。
   - MyBatis Dynamic SQL：`LIKE` 不跳脫使用者輸入，實驗已重現（§4）。
 - **現有核心已經解決這些坑**：`ESCAPE CHR(92)`、拒絕 `""`、空 `IN` 不回傳任何資料、`IN` 超過 1000 筆自動切段、只 join 卻沒過濾的表會報錯。要改的只有介面，核心不必重寫。
-- **維持「一個可複製的資料夾、只依賴 JDBI」的定位**，不增加授權或依賴成本。
+- **維持「一個可複製的資料夾」的定位**，不增加授權成本。依賴從 `jdbi3-core` 增加為 JDBI 官方的 `jdbi3-kotlin` 和 `kotlin-reflect`（§6.1）。
 
 ## 2. 前提：不用 ORM
 
@@ -74,26 +74,43 @@ ORM 會追蹤實體狀態，負責 lazy loading、dirty checking 和自動 flush
 
 以下是方向，不是最終簽名。
 
-### 6.1 表定義：去掉樣板
+### 6.1 表定義：data class 當資料列，表定義從它推導（已決定）
 
 ```kotlin
-class TicketsTable(alias: String) : Table("tickets", alias) {
-    val id = column<Long>("id")
-    val ownerId = column<Long>("owner_id")
-    val status = column<Status>("status")   // enum：用 JDBI 預設的名稱對應來 bind 和讀取
-    val title = column<String>("title")
-    val code = column<String>("code", write = { it.padEnd(5) })   // CHAR 欄位仍可自訂轉換
+data class Ticket(
+    val id: Long,
+    val ownerId: Long,                       // 預設對應 owner_id（camelCase 轉 snake_case）
+    val status: Status,                      // enum：JDBI 預設依名稱 bind 和讀取
+    @ColumnName("ttl") val title: String,    // 名稱不同時用 JDBI 自己的 annotation，不是 ORM
+    val note: String?,
+)
+
+class TicketsTable(alias: String) : Table<Ticket>("tickets", alias) {
+    val id = col(Ticket::id)                 // 名稱和型別都從 data class 推導
+    val ownerId = col(Ticket::ownerId)
+    val status = col(Ticket::status)
+    val title = col(Ticket::title)
+    val note = col(Ticket::note)
+    val tenantId = column<Long>("tenant_id") // 只用來過濾、不在 data class 裡的欄位
 }
 private val t = TicketsTable("t")
-private val p = PeopleTable("p")
 ```
 
-`column` 是 reified 函式，會記下 Kotlin 型別。讀取時交給 JDBI 已註冊的 `ColumnMapper` 處理。
+- 表定義**不是** data class：data class 的 `equals`、`copy` 是給值用的，放在表定義上會變成漏洞（RATIONALE 記錄的 `o.id.copy(alias = "c")`）。這和 Exposed、Ktorm、MyBatis Dynamic SQL 的做法一致。
+- 查詢結果用 JDBI 官方的 `KotlinMapper` 對應回 data class。投影的標籤依「目標 data class 的屬性」產生，只選部分欄位時才輸出 `t.ttl AS title`。
+- 新增依賴 `jdbi3-kotlin`（約 64 KB）和 `kotlin-reflect`（約 3.8 MB）；`kotlin-reflect` 的版本要固定成和 Kotlin 一致。
+- 「表定義漏了 data class 的欄位」只能在執行時發現，所以要加一個測試掃過所有表定義，讓它在 CI 失敗。
+
+**已驗證**（[`proposal-spike-table/`](proposal-spike-table/)，Oracle 23 與 H2）：
+- camelCase 轉換、`@ColumnName`、enum、可為 null 欄位、只用來過濾的欄位、部分欄位加 join 都對應正確。Oracle 回傳大寫標籤，`KotlinMapper` 不分大小寫，沒有問題。
+- 常見型別都能讀寫：`NUMBER(1)` ↔ `Boolean`、`DATE` ↔ `LocalDate`、`TIMESTAMP` ↔ `LocalDateTime`（保留微秒）、`NUMBER(10)` ↔ `Int`。
+- 編譯期擋下：欄位型別不符、`t.ownerId eq "1"`、在表定義裡用別的 data class 的屬性。
+- 建 query 時擋下：表定義漏欄位、投影湊不齊目標 data class、投影標籤重複。
 
 ### 6.2 查詢
 
 ```kotlin
-val query = select(t.id, t.title, t.status).from(t) {
+val query = select(t).from(t) {
     leftJoinIfUsed(p) { p.id eq t.ownerId }        // where、投影或排序用到 p 才輸出
     where { t.tenantId eq tenant }                 // 必要條件：不接受 null（編譯期檢查）
     optional {                                     // 可選條件：null 或空白就跳過
@@ -110,13 +127,17 @@ val query = select(t.id, t.title, t.status).from(t) {
     limit(21)
 }
 
-val rows: List<Ticket> = query.list(handle) { row -> Ticket(row[t.id], row[t.title], row[t.status]) }
+val rows: List<Ticket> = query.list(handle)        // 直接對應回 data class
 val titles: List<String> = query.list(handle, t.title)
+
+// 只選部分欄位或 join 的結果：另外定義小的 data class
+data class TicketWithTeam(val id: Long, val title: String, val team: String)
+val withTeam = selectInto<TicketWithTeam>(t.id, t.title, p.team).from(t) { join(p) { p.id eq t.ownerId } }
 val total: Long = query.count(handle)
 ```
 
 - `leftJoinIfUsed` 只提供 left join 版本。對 N:1 關係來說，用不到時省略 left join 不會改變結果；省略 inner join 則可能改變結果。這樣就不用再把 `if` 條件和 where 條件對齊。
-- 投影輸出成 `t.id AS t_id`，讓 `row[...]` 不受欄位同名影響。讀取沒選到的欄位會拋出明確的錯誤。
+- 投影的標籤依目標 data class 的屬性產生（§6.1）。兩個欄位標籤相同（例如 `t.id` 和 `p.id`）時，建 query 就拋錯。
 - `count(handle)` 是獨立的方法，不會再發生 `bindTo` 和 `bindCountTo` 配錯。有 `GROUP BY` 或 `DISTINCT` 時，會自動改成 `SELECT COUNT(*) FROM (...)`。
 
 ### 6.3 必要條件和可選條件分開
@@ -192,17 +213,41 @@ CTE、`UNION`、`CONNECT BY`、`PIVOT`、`FOR UPDATE SKIP LOCKED`、LOB 串流�
 - 原生 SQL 放進括號，避免 `OR` 擴大查詢範圍
 - detekt 與 ArchUnit 規則跟著新 API 更新
 
+### 6.11 金額：`Money` 值類別（已決定）
+
+Oracle 的 `NUMBER(12,2)` 不保存小數位數：寫入 `12.50`，讀回 `12.5`。Java 的 `BigDecimal.equals` 會比較小數位數，所以 data class 比較、`Set`、`distinct()`、「新舊值不同才更新」都可能把相同金額判成不同。這個問題現有 v1 也有（`Order.total`）。
+
+```kotlin
+@JvmInline
+value class Money private constructor(val amount: BigDecimal) : Comparable<Money> {
+    override fun compareTo(other: Money) = amount.compareTo(other.amount)
+    companion object {
+        /** 第三位小數直接拋錯，不靜悄悄四捨五入。 */
+        fun of(amount: BigDecimal) = Money(amount.setScale(2, RoundingMode.UNNECESSARY))
+    }
+}
+data class Payment(val id: Long, val amount: Money, val fee: Money?)
+```
+
+- 對 JDBI 註冊一次讀取（`ColumnMapper`）和綁定（`ArgumentFactory`），約 10 行，放進 v2 的標準配備。
+- 小數位數不是 2 的欄位（匯率、單價）另外定義型別。
+- 不要在 `Money` 上覆寫 `toString`：Kotlin 2.4.20 在「值類別覆寫 `toString` 又放進字串樣板」時，編譯器會發生內部錯誤（實驗中遇到）。
+
+**已驗證**（Oracle 23）：讀回 `Money(amount=12.50)`，data class 比較為 `true`；`fee` 為 null 時讀成 null；`amount eq Money.of("12.5")` 可查到資料；`Money.of("1.005")` 拋 `ArithmeticException`。
+
 ## 7. 待部門決定
 
 1. **null 語意**：照 §6.3 拆成 `where` 和 `optional`（建議），還是維持現在全部隱含跳過？
 2. **結果讀取**：要用 `row[t.title]` 加 JDBI mapper（建議），還是維持手寫 `ResultSet`？
 3. **寫入**：v2 要不要納入 `update`、`delete`、`insert`（§6.7）？
-4. **表定義**：維持手寫（建議，維持零依賴），還是要從 Oracle schema 產生？
+4. ~~**表定義**~~：**已決定**，data class 當資料列、表定義從它推導（§6.1）。
+5. ~~**金額**~~：**已決定**，用 `Money` 值類別（§6.11）。
 
 ## 8. 遷移與工作量
 
 - 新 API 放在新 package（例如 `persistence.query.dsl2`），與 v1 並存，repository 逐一遷移，最後再移除 v1。
 - 規模粗估：現在的核心約 380 行。v2 在 §7 都照建議且包含寫入的情況下，估計約 1,000–1,500 行，再加上同等規模的測試。這是依功能清單推估，不是量出來的數字。
+- 現有 v1 的 `Order.total` 也受 §6.11 的問題影響，遷移時一併改成 `Money`。
 - 驗證沿用現有做法：golden SQL 測試不需要資料庫；每個運算子和小型組合都在 Oracle 23 上實際跑過。
 
 ## 參考來源
